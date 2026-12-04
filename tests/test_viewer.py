@@ -45,3 +45,18 @@ def test_zoom_in_starts_from_fitted_width(app):
     fitted = window.viewer.effective_zoom()
     window.viewer.zoom_in()
     assert window.viewer.zoomFactor() == pytest.approx(fitted * 1.2)
+
+
+@pytest.mark.parametrize("zoom", ["fit_width", "zoom_in", "fit_page"])
+def test_page_tops_match_qt(app, zoom):
+    window = MainWindow()
+    window.resize(1500, 900)
+    window.open_book(config.DEFAULT_BOOK)
+    window.show()
+    getattr(window.viewer, zoom)()
+    app.processEvents()
+    tops = window.viewer.page_tops()
+    # Start away from page 0: jumping to the page already shown is a no-op.
+    for page in (1, 100, window.viewer.page_count - 1, 0):
+        window.viewer.go_to(page)
+        assert window.viewer.verticalScrollBar().value() == tops[page]

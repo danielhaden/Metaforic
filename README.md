@@ -7,14 +7,22 @@ Right now it is a PDF reader: continuous scrolling, page navigation, zoom and
 fit modes, a contents sidebar for PDFs that carry an outline, and it reopens
 the last book at the page you left it.
 
-To the right of the PDF is a notes buffer: one plain text file per book, kept
-in `~/Library/Application Support/Metaforic/notes/<book file name>.txt`. Lines
-like `--- p. 21 ---` start a page's section. The two panes scroll together in
-both directions: a marker reaches the top of the notes when its page's top
-reaches the top of the PDF, and positions in between are interpolated. The
-marker for the page on screen (or the nearest one before it) is highlighted.
-**Notes → Note This Page** (Ctrl+N) jumps to the current page's section,
-creating it in page order if it doesn't exist. Notes save automatically.
+To the right of the PDF is a notes margin. Each note is pinned to a point on
+a page and moves with it as you scroll, like a comment in the margin of a
+ledger. Double-click in the margin beside any line to start a note there, or
+press Ctrl+N (**Notes → Add Note**) to add one at the pointer. Notes too close
+together to fit stack downward, with a leader line back to their point.
+Clearing a note's text, or **Delete Note** in its context menu, removes it.
+Scrolling over the margin scrolls the pages.
+
+Notes save automatically to one plain text file per book in
+`~/Library/Application Support/Metaforic/notes/<book file name>.txt`. Each note
+starts with a marker line giving its page and how far down the page it sits:
+
+```
+--- p. 21, 45.0% ---
+Urphänomene: the ordering comes before the measuring.
+```
 
 ## Setup
 
@@ -45,5 +53,6 @@ QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest
 - `metaforic/app.py`: entry point
 - `metaforic/main_window.py`: window, menus, toolbar, contents sidebar
 - `metaforic/pdf_viewer.py`: the PDF pane (`QPdfView` subclass)
-- `metaforic/notes.py`: the notes buffer and its page sections
+- `metaforic/margin.py`: the notes margin and its note cards
+- `metaforic/notes.py`: the notes file format
 - `metaforic/config.py`: library paths and saved settings

@@ -18,9 +18,6 @@ class PdfViewer(QPdfView):
 
     page_changed = Signal(int)  # zero-based page index
     zoom_changed = Signal(float)
-    # Reading position: pages from the top of the document, e.g. 20.5 is
-    # halfway down page 21.
-    scrolled = Signal(float)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -30,11 +27,12 @@ class PdfViewer(QPdfView):
         self.setZoomMode(QPdfView.ZoomMode.FitToWidth)
         self.setPageSpacing(12)
         self.path: Path | None = None
+        self._tops_key = None
+        self._tops: list[int] = []
 
         self.pageNavigator().currentPageChanged.connect(self.page_changed)
         self.zoomFactorChanged.connect(self._emit_zoom)
         self.zoomModeChanged.connect(self._emit_zoom)
-        self.verticalScrollBar().valueChanged.connect(self._emit_position)
 
     def load(self, path: Path) -> str | None:
         """Open `path`, returning an error message, or None on success."""
@@ -74,6 +72,11 @@ class PdfViewer(QPdfView):
         mode = self.zoomMode()
         avail_w = self.viewport().width() - margins.left() - margins.right()
         avail_h = self.viewport().height() - margins.top() - margins.bottom()
+        # Notes ask for this on every scroll step; it only changes with layout.
+        key = (self.path, self.page_count, res, mode, self.zoomFactor(),
+               avail_w, avail_h, margins.top(), self.pageSpacing())
+        if key == self._tops_key:
+            return self._tops
 
         tops = []
         y = margins.top()
@@ -90,28 +93,38 @@ class PdfViewer(QPdfView):
             tops.append(y)
             y += height + self.pageSpacing()
         tops.append(y)
+        self._tops_key, self._tops = key, tops
         return tops
 
-    def position(self) -> float:
+    def y_for(self, position: float) -> float:
+        """Scroll coordinate of a point in the book.
+
+        A point is pages from the top: 20.45 is 45% of the way down page 21.
+        """
         tops = self.page_tops()
         if len(tops) < 2:
             return 0.0
-        y = self.verticalScrollBar().value()
-        page = min(max(bisect_right(tops, y) - 1, 0), len(tops) - 2)
-        fraction = (y - tops[page]) / (tops[page + 1] - tops[page])
-        return page + min(max(fraction, 0.0), 1.0)
-
-    def set_position(self, position: float) -> None:
-        tops = self.page_tops()
-        if len(tops) < 2:
-            return
         page = min(max(int(position), 0), len(tops) - 2)
         fraction = min(max(position - page, 0.0), 1.0)
-        y = tops[page] + fraction * (tops[page + 1] - tops[page])
-        self.verticalScrollBar().setValue(round(y))
+        height = tops[page + 1] - tops[page] - self.pageSpacing()
+        return tops[page] + fraction * height
 
-    def _emit_position(self, *_) -> None:
-        self.scrolled.emit(self.position())
+    def position_at(self, y: float) -> float:
+        """The point in the book at scroll coordinate `y`."""
+        tops = self.page_tops()
+        if len(tops) < 2:
+            return 0.0
+        page = min(max(bisect_right(tops, y) - 1, 0), len(tops) - 2)
+        height = tops[page + 1] - tops[page] - self.pageSpacing()
+        # The spacing below a page counts as that page's bottom edge.
+        fraction = (y - tops[page]) / height
+        return page + min(max(fraction, 0.0), 0.999)
+
+    def position(self) -> float:
+        return self.position_at(self.verticalScrollBar().value())
+
+    def set_position(self, position: float) -> None:
+        self.verticalScrollBar().setValue(round(self.y_for(position)))
 
     # Navigation
 

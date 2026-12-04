@@ -28,7 +28,10 @@ def notes_path(book: Path) -> Path:
 
 
 def settings() -> QSettings:
-    return QSettings(ORGANIZATION, APPLICATION)
+    # QSettings(org, app) would always use the native store; going through
+    # defaultFormat() lets tests redirect settings to a scratch INI file.
+    return QSettings(QSettings.defaultFormat(), QSettings.Scope.UserScope,
+                     ORGANIZATION, APPLICATION)
 
 
 def last_book() -> Path | None:

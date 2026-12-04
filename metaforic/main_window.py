@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from PySide6.QtCore import QModelIndex, Qt
+from PySide6.QtCore import QModelIndex, Qt, QTimer
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtPdf import QPdfBookmarkModel
 from PySide6.QtWidgets import (
@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from metaforic import config
-from metaforic.notes import NotesEditor
+from metaforic.margin import NotesMargin
 from metaforic.pdf_viewer import PdfViewer
 
 
@@ -29,12 +29,12 @@ class MainWindow(QMainWindow):
         self.resize(1500, 900)
 
         self.viewer = PdfViewer()
-        self.notes = NotesEditor()
+        self.notes = NotesMargin(self.viewer)
         self.splitter = QSplitter(Qt.Orientation.Horizontal)
         self.splitter.addWidget(self.viewer)
         self.splitter.addWidget(self.notes)
-        self.splitter.setStretchFactor(0, 3)
-        self.splitter.setStretchFactor(1, 2)
+        self.splitter.setStretchFactor(0, 2)
+        self.splitter.setStretchFactor(1, 1)
         self.setCentralWidget(self.splitter)
 
         self._build_outline()
@@ -43,12 +43,6 @@ class MainWindow(QMainWindow):
         self._build_status_bar()
 
         self.viewer.page_changed.connect(self._on_page_changed)
-        self.viewer.page_changed.connect(self.notes.highlight_page)
-        self.viewer.scrolled.connect(self._sync_notes)
-        self.notes.scrolled.connect(self._sync_viewer)
-        # Rewrapping the notes moves their lines, so let the PDF lead.
-        self.splitter.splitterMoved.connect(self._sync_notes)
-        self._linking = False
         self.viewer.zoom_changed.connect(self._update_zoom_label)
         self._restore_geometry()
 
@@ -86,7 +80,7 @@ class MainWindow(QMainWindow):
         self.actual_size_action = action("Actual Size", v.actual_size, "Ctrl+0")
         self.fit_width_action = action("Fit Width", v.fit_width, "Ctrl+1")
         self.fit_page_action = action("Fit Page", v.fit_page, "Ctrl+2")
-        self.add_note_action = action("Note This Page", self.add_note, "Ctrl+N")
+        self.add_note_action = action("Add Note", self.notes.add_note_here, "Ctrl+N")
         self.add_note_action.setEnabled(False)
 
         file_menu = self.menuBar().addMenu("&File")
@@ -162,38 +156,11 @@ class MainWindow(QMainWindow):
         self.page_count_label.setText(f" of {self.viewer.page_count} ")
         self.outline.expandToDepth(0)
         self.outline_dock.setVisible(self.outline_model.rowCount() > 0)
-        self.notes.load(config.notes_path(path), self.viewer.page_count)
+        self.notes.load(config.notes_path(path))
         self.add_note_action.setEnabled(True)
         self.viewer.go_to(config.last_page(path))
         self._on_page_changed(self.viewer.current_page)
-        self.notes.highlight_page(self.viewer.current_page)
-        self._sync_notes()
         return True
-
-    def add_note(self) -> None:
-        self.notes.add_note(self.viewer.current_page)
-        # The new marker moved the anchors; realign, then let the cursor show.
-        self.notes.highlight_page(self.viewer.current_page)
-        self._sync_notes()
-        self.notes.ensureCursorVisible()
-
-    # Scroll linking
-
-    def _sync_notes(self, *_) -> None:
-        self._link(lambda: self.notes.set_position(self.viewer.position()))
-
-    def _sync_viewer(self, position: float) -> None:
-        self._link(lambda: self.viewer.set_position(position))
-
-    def _link(self, move) -> None:
-        # One side follows the other; never let the follower echo back.
-        if self._linking:
-            return
-        self._linking = True
-        try:
-            move()
-        finally:
-            self._linking = False
 
     # Slots
 
@@ -224,8 +191,21 @@ class MainWindow(QMainWindow):
             self.restoreGeometry(geometry)
         if state := s.value("window/state"):
             self.restoreState(state)
+        self._splitter_restored = False
         if splitter := s.value("window/splitter"):
-            self.splitter.restoreState(splitter)
+            self._splitter_restored = self.splitter.restoreState(splitter)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if not self._splitter_restored:
+            # First run: two thirds for the pages, once the layout has given
+            # the splitter its width (sizes set before that get redistributed).
+            self._splitter_restored = True
+            QTimer.singleShot(0, self._default_split)
+
+    def _default_split(self) -> None:
+        width = sum(self.splitter.sizes())
+        self.splitter.setSizes([width * 2 // 3, width - width * 2 // 3])
 
     def closeEvent(self, event) -> None:
         self._save_position()
