@@ -1,6 +1,4 @@
 import pytest
-from PySide6.QtCore import QSettings
-from PySide6.QtWidgets import QApplication
 
 from metaforic import config
 from metaforic.main_window import MainWindow
@@ -8,17 +6,6 @@ from metaforic.main_window import MainWindow
 pytestmark = pytest.mark.skipif(
     not config.DEFAULT_BOOK.is_file(), reason="default book not in ~/biblio"
 )
-
-
-@pytest.fixture(autouse=True)
-def isolated_settings(tmp_path):
-    QSettings.setDefaultFormat(QSettings.Format.IniFormat)
-    QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, str(tmp_path))
-
-
-@pytest.fixture(scope="module")
-def app():
-    return QApplication.instance() or QApplication([])
 
 
 def test_opens_default_book(app):

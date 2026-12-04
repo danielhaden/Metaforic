@@ -12,11 +12,13 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMessageBox,
     QSpinBox,
+    QSplitter,
     QToolBar,
     QTreeView,
 )
 
 from metaforic import config
+from metaforic.notes import NotesEditor
 from metaforic.pdf_viewer import PdfViewer
 
 
@@ -24,10 +26,16 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle(config.APPLICATION)
-        self.resize(1100, 900)
+        self.resize(1500, 900)
 
-        self.viewer = PdfViewer(self)
-        self.setCentralWidget(self.viewer)
+        self.viewer = PdfViewer()
+        self.notes = NotesEditor()
+        self.splitter = QSplitter(Qt.Orientation.Horizontal)
+        self.splitter.addWidget(self.viewer)
+        self.splitter.addWidget(self.notes)
+        self.splitter.setStretchFactor(0, 3)
+        self.splitter.setStretchFactor(1, 2)
+        self.setCentralWidget(self.splitter)
 
         self._build_outline()
         self._build_actions()
@@ -35,6 +43,8 @@ class MainWindow(QMainWindow):
         self._build_status_bar()
 
         self.viewer.page_changed.connect(self._on_page_changed)
+        self.viewer.page_changed.connect(self.notes.show_page)
+        self.notes.page_requested.connect(self.viewer.go_to)
         self.viewer.zoom_changed.connect(self._update_zoom_label)
         self._restore_geometry()
 
@@ -72,6 +82,8 @@ class MainWindow(QMainWindow):
         self.actual_size_action = action("Actual Size", v.actual_size, "Ctrl+0")
         self.fit_width_action = action("Fit Width", v.fit_width, "Ctrl+1")
         self.fit_page_action = action("Fit Page", v.fit_page, "Ctrl+2")
+        self.add_note_action = action("Note This Page", self.add_note, "Ctrl+N")
+        self.add_note_action.setEnabled(False)
 
         file_menu = self.menuBar().addMenu("&File")
         file_menu.addAction(self.open_action)
@@ -86,6 +98,9 @@ class MainWindow(QMainWindow):
         go_menu = self.menuBar().addMenu("&Go")
         go_menu.addAction(self.prev_action)
         go_menu.addAction(self.next_action)
+
+        notes_menu = self.menuBar().addMenu("&Notes")
+        notes_menu.addAction(self.add_note_action)
 
     def _build_toolbar(self) -> None:
         bar = QToolBar("Navigation", self)
@@ -111,6 +126,8 @@ class MainWindow(QMainWindow):
         bar.addAction(self.zoom_in_action)
         bar.addAction(self.fit_width_action)
         bar.addAction(self.fit_page_action)
+        bar.addSeparator()
+        bar.addAction(self.add_note_action)
 
     def _build_status_bar(self) -> None:
         self.zoom_label = QLabel()
@@ -141,9 +158,15 @@ class MainWindow(QMainWindow):
         self.page_count_label.setText(f" of {self.viewer.page_count} ")
         self.outline.expandToDepth(0)
         self.outline_dock.setVisible(self.outline_model.rowCount() > 0)
+        self.notes.load(config.notes_path(path))
+        self.add_note_action.setEnabled(True)
         self.viewer.go_to(config.last_page(path))
         self._on_page_changed(self.viewer.current_page)
+        self.notes.show_page(self.viewer.current_page)
         return True
+
+    def add_note(self) -> None:
+        self.notes.add_note(self.viewer.current_page)
 
     # Slots
 
@@ -174,10 +197,14 @@ class MainWindow(QMainWindow):
             self.restoreGeometry(geometry)
         if state := s.value("window/state"):
             self.restoreState(state)
+        if splitter := s.value("window/splitter"):
+            self.splitter.restoreState(splitter)
 
     def closeEvent(self, event) -> None:
         self._save_position()
+        self.notes.save()
         s = config.settings()
+        s.setValue("window/splitter", self.splitter.saveState())
         s.setValue("window/geometry", self.saveGeometry())
         s.setValue("window/state", self.saveState())
         super().closeEvent(event)

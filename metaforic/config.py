@@ -1,8 +1,9 @@
 """Paths and persistent settings."""
 
+import os
 from pathlib import Path
 
-from PySide6.QtCore import QSettings
+from PySide6.QtCore import QSettings, QStandardPaths
 
 ORGANIZATION = "Metaforic"
 APPLICATION = "Metaforic"
@@ -11,6 +12,19 @@ LIBRARY_DIR = Path.home() / "biblio"
 
 # The book Metaforic opens on first launch, before anything has been opened.
 DEFAULT_BOOK = LIBRARY_DIR / "Projektive Geometrie - Louis Locher-Ernst.pdf"
+
+
+def data_dir() -> Path:
+    """Where Metaforic keeps its own files; METAFORIC_DATA_DIR overrides it."""
+    if override := os.environ.get("METAFORIC_DATA_DIR"):
+        return Path(override)
+    # GenericDataLocation, since AppDataLocation nests organization/application.
+    location = QStandardPaths.StandardLocation.GenericDataLocation
+    return Path(QStandardPaths.writableLocation(location)) / APPLICATION
+
+
+def notes_path(book: Path) -> Path:
+    return data_dir() / "notes" / f"{book.name}.txt"
 
 
 def settings() -> QSettings:
