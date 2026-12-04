@@ -3,9 +3,14 @@
 A section starts with a marker line such as ``--- p. 21 ---`` (pages are
 1-based in the file, 0-based everywhere in code). Text before the first
 marker belongs to no page.
+
+The markers also pin the notes' scroll position to the PDF's: a marker's line
+sits at the top when its page's top does, and positions in between are
+interpolated, so both panes scroll together.
 """
 
 import re
+from bisect import bisect_right
 from pathlib import Path
 
 from PySide6.QtCore import QTimer, Signal
@@ -28,8 +33,8 @@ def marker_page(block: QTextBlock) -> int | None:
 class NotesEditor(QPlainTextEdit):
     """Plain text notes whose sections follow the page shown in the PDF."""
 
-    # The page of the section the cursor moved into, when the user moves it.
-    page_requested = Signal(int)
+    # Reading position in pages, as PdfViewer.scrolled, when the user scrolls.
+    scrolled = Signal(float)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -40,30 +45,33 @@ class NotesEditor(QPlainTextEdit):
         self.setPlaceholderText("Notes for this book. Ctrl+N starts a note for the current page.")
         self.setEnabled(False)
         self.path: Path | None = None
+        self.page_count = 0
 
-        # Set while the editor moves itself, so programmatic moves don't
-        # bounce back to the PDF.
+        # Set while the editor moves itself, so its own scrolling isn't
+        # reported as the user's.
         self._syncing = False
-        self._cursor_page: int | None = None
+        # QPlainTextEdit sets its scroll bar several times per scroll, some
+        # repeating the old value, so only a new value counts as a move.
+        self._scroll_value = 0
 
         self._save_timer = QTimer(self)
         self._save_timer.setSingleShot(True)
         self._save_timer.setInterval(AUTOSAVE_MS)
         self._save_timer.timeout.connect(self.save)
         self.textChanged.connect(self._on_text_changed)
-        self.cursorPositionChanged.connect(self._on_cursor_moved)
+        self.verticalScrollBar().valueChanged.connect(self._on_scrolled)
 
     # Files
 
-    def load(self, path: Path) -> None:
+    def load(self, path: Path, page_count: int) -> None:
         self.save()
         self.path = path
+        self.page_count = page_count
         text = path.read_text(encoding="utf-8") if path.is_file() else ""
         self._syncing = True
         self.setPlainText(text)
         self.document().setModified(False)
         self._syncing = False
-        self._cursor_page = self.section_page(self.textCursor().block())
         self.setEnabled(True)
 
     def save(self) -> None:
@@ -97,17 +105,9 @@ class NotesEditor(QPlainTextEdit):
             block = block.next()
         return best
 
-    def show_page(self, page: int) -> None:
-        """Scroll so the section for `page` (or the nearest before it) is on top."""
-        block = self.marker_for(page)
-        self._highlight(block)
-        if block is None:
-            return
-        # QPlainTextEdit's scroll bar counts visual lines from the top.
-        self.verticalScrollBar().setValue(block.firstLineNumber())
-
-    def _highlight(self, marker: QTextBlock | None) -> None:
-        """Mark the section that matches the page shown in the PDF."""
+    def highlight_page(self, page: int) -> None:
+        """Mark the section for `page`, or the nearest one before it."""
+        marker = self.marker_for(page)
         if marker is None:
             self.setExtraSelections([])
             return
@@ -156,9 +156,45 @@ class NotesEditor(QPlainTextEdit):
         self._syncing = True
         self.setTextCursor(cursor)
         self._syncing = False
-        self._cursor_page = self.section_page(block)
-        self.show_page(self._cursor_page)
         self.setFocus()
+
+    # Scroll position
+
+    def anchors(self) -> tuple[list[float], list[int]]:
+        """Matching page positions and line numbers that scroll together.
+
+        The document's start and end bracket the markers. A marker out of page
+        order is skipped, since it can't sit between its neighbours.
+        """
+        pages, lines = [0.0], [0]
+        block = self.document().firstBlock()
+        while block.isValid():
+            page = marker_page(block)
+            if page is not None and page < self.page_count:
+                # QPlainTextEdit's scroll bar counts visual lines from the top.
+                line = block.firstLineNumber()
+                if page == 0 or line == 0:
+                    pages[0], lines[0] = max(pages[0], page), max(lines[0], line)
+                elif page > pages[-1] and line > lines[-1]:
+                    pages.append(page)
+                    lines.append(line)
+            block = block.next()
+        last = self.document().lastBlock()
+        end_line = last.firstLineNumber() + last.lineCount()
+        if self.page_count > pages[-1] and end_line > lines[-1]:
+            pages.append(self.page_count)
+            lines.append(end_line)
+        return pages, lines
+
+    def position(self) -> float:
+        pages, lines = self.anchors()
+        return _interpolate(self.verticalScrollBar().value(), lines, pages)
+
+    def set_position(self, position: float) -> None:
+        pages, lines = self.anchors()
+        self._syncing = True
+        self.verticalScrollBar().setValue(round(_interpolate(position, pages, lines)))
+        self._syncing = False
 
     # Slots
 
@@ -167,10 +203,18 @@ class NotesEditor(QPlainTextEdit):
         if self.path is not None:
             self._save_timer.start()
 
-    def _on_cursor_moved(self) -> None:
-        if self._syncing:
+    def _on_scrolled(self, value: int) -> None:
+        if value == self._scroll_value:
             return
-        page = self.section_page(self.textCursor().block())
-        if page is not None and page != self._cursor_page:
-            self.page_requested.emit(page)
-        self._cursor_page = page
+        self._scroll_value = value
+        if not self._syncing:
+            self.scrolled.emit(self.position())
+
+
+def _interpolate(x: float, xs: list, ys: list) -> float:
+    """Piecewise-linear map through the points (xs[i], ys[i]); xs ascending."""
+    if len(xs) < 2:
+        return float(ys[0])
+    i = min(max(bisect_right(xs, x) - 1, 0), len(xs) - 2)
+    fraction = min(max((x - xs[i]) / (xs[i + 1] - xs[i]), 0.0), 1.0)
+    return ys[i] + fraction * (ys[i + 1] - ys[i])

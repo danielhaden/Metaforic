@@ -9,12 +9,12 @@ the last book at the page you left it.
 
 To the right of the PDF is a notes buffer: one plain text file per book, kept
 in `~/Library/Application Support/Metaforic/notes/<book file name>.txt`. Lines
-like `--- p. 21 ---` start a page's section. Scrolling the PDF scrolls the notes
-to the section for the page on screen (or the nearest one before it) and
-highlights its marker. Moving the cursor into another section turns the PDF to
-that page. **Notes → Note This Page** (Ctrl+N) jumps to the current page's
-section, creating it in page order if it doesn't exist. Notes save
-automatically.
+like `--- p. 21 ---` start a page's section. The two panes scroll together in
+both directions: a marker reaches the top of the notes when its page's top
+reaches the top of the PDF, and positions in between are interpolated. The
+marker for the page on screen (or the nearest one before it) is highlighted.
+**Notes → Note This Page** (Ctrl+N) jumps to the current page's section,
+creating it in page order if it doesn't exist. Notes save automatically.
 
 ## Setup
 

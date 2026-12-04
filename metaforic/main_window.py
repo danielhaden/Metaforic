@@ -43,8 +43,12 @@ class MainWindow(QMainWindow):
         self._build_status_bar()
 
         self.viewer.page_changed.connect(self._on_page_changed)
-        self.viewer.page_changed.connect(self.notes.show_page)
-        self.notes.page_requested.connect(self.viewer.go_to)
+        self.viewer.page_changed.connect(self.notes.highlight_page)
+        self.viewer.scrolled.connect(self._sync_notes)
+        self.notes.scrolled.connect(self._sync_viewer)
+        # Rewrapping the notes moves their lines, so let the PDF lead.
+        self.splitter.splitterMoved.connect(self._sync_notes)
+        self._linking = False
         self.viewer.zoom_changed.connect(self._update_zoom_label)
         self._restore_geometry()
 
@@ -158,15 +162,38 @@ class MainWindow(QMainWindow):
         self.page_count_label.setText(f" of {self.viewer.page_count} ")
         self.outline.expandToDepth(0)
         self.outline_dock.setVisible(self.outline_model.rowCount() > 0)
-        self.notes.load(config.notes_path(path))
+        self.notes.load(config.notes_path(path), self.viewer.page_count)
         self.add_note_action.setEnabled(True)
         self.viewer.go_to(config.last_page(path))
         self._on_page_changed(self.viewer.current_page)
-        self.notes.show_page(self.viewer.current_page)
+        self.notes.highlight_page(self.viewer.current_page)
+        self._sync_notes()
         return True
 
     def add_note(self) -> None:
         self.notes.add_note(self.viewer.current_page)
+        # The new marker moved the anchors; realign, then let the cursor show.
+        self.notes.highlight_page(self.viewer.current_page)
+        self._sync_notes()
+        self.notes.ensureCursorVisible()
+
+    # Scroll linking
+
+    def _sync_notes(self, *_) -> None:
+        self._link(lambda: self.notes.set_position(self.viewer.position()))
+
+    def _sync_viewer(self, position: float) -> None:
+        self._link(lambda: self.viewer.set_position(position))
+
+    def _link(self, move) -> None:
+        # One side follows the other; never let the follower echo back.
+        if self._linking:
+            return
+        self._linking = True
+        try:
+            move()
+        finally:
+            self._linking = False
 
     # Slots
 

@@ -22,7 +22,9 @@ def editor(app, tmp_path):
     path = tmp_path / "book.txt"
     path.write_text(SAMPLE, encoding="utf-8")
     ed = NotesEditor()
-    ed.load(path)
+    ed.resize(400, 200)
+    ed.load(path, page_count=50)
+    ed.show()
     return ed
 
 
@@ -55,15 +57,42 @@ def test_add_note_reuses_existing_section(editor):
     assert editor.textCursor().block().text() == "Urphänomene der Anordnung."
 
 
-def test_moving_cursor_into_section_requests_its_page(editor):
-    requested = []
-    editor.page_requested.connect(requested.append)
-    cursor = editor.textCursor()
-    cursor.setPosition(editor.toPlainText().index("Later chapter."))
-    editor.setTextCursor(cursor)
-    cursor.setPosition(editor.toPlainText().index("Later") + 2)
-    editor.setTextCursor(cursor)  # same section: no second request
-    assert requested == [29]
+def test_anchors_pair_marker_lines_with_pages(editor):
+    # Lines: 0 preamble, 2 "p. 3", 5 "p. 21", 8 "p. 30", 11 is past the end.
+    pages, lines = editor.anchors()
+    assert pages == [0.0, 2, 20, 29, 50]
+    assert lines == [0, 2, 5, 8, 11]
+
+
+def test_anchors_skip_markers_out_of_page_order(app, tmp_path):
+    path = tmp_path / "book.txt"
+    path.write_text("--- p. 10 ---\na\n--- p. 4 ---\nb\n--- p. 12 ---\nc", encoding="utf-8")
+    ed = NotesEditor()
+    ed.load(path, page_count=50)
+    pages, lines = ed.anchors()
+    assert pages == [9, 11, 50]
+    assert lines == [0, 4, 6]
+
+
+def test_set_position_puts_marker_on_top(editor):
+    editor.set_position(20.0)
+    assert editor.firstVisibleBlock().text() == "--- p. 21 ---"
+    assert editor.position() == pytest.approx(20.0)
+
+
+def test_position_interpolates_between_markers(editor):
+    # Page 21's section runs from line 5 to line 8, which is page 30's marker.
+    editor.set_position(26.0)
+    assert editor.verticalScrollBar().value() == 7
+    assert editor.position() == pytest.approx(26.0)
+
+
+def test_user_scrolling_reports_position(editor):
+    reported = []
+    editor.scrolled.connect(reported.append)
+    editor.set_position(20.0)  # programmatic: not reported
+    editor.verticalScrollBar().setValue(8)
+    assert reported == [pytest.approx(29.0)]
 
 
 def test_saves_edits_to_disk(editor):
@@ -73,23 +102,49 @@ def test_saves_edits_to_disk(editor):
     assert "--- p. 5 ---\nSaved." in editor.path.read_text(encoding="utf-8")
 
 
-@pytest.mark.skipif(not config.DEFAULT_BOOK.is_file(), reason="default book not in ~/biblio")
-def test_window_links_notes_and_pdf(app):
-    window = MainWindow()
-    window.open_book(config.DEFAULT_BOOK)
-    window.show()
+@pytest.fixture
+def window(app):
+    if not config.DEFAULT_BOOK.is_file():
+        pytest.skip("default book not in ~/biblio")
+    notes = config.notes_path(config.DEFAULT_BOOK)
+    notes.parent.mkdir(parents=True)
+    notes.write_text(
+        "\n".join(f"--- p. {p} ---\nNote on {p}.\n" for p in (5, 21, 22, 30, 45)) * 1,
+        encoding="utf-8",
+    )
+    w = MainWindow()
+    w.resize(1500, 600)
+    w.open_book(config.DEFAULT_BOOK)
+    w.show()
+    yield w
+    w.close()
+
+
+def test_scrolling_pdf_scrolls_notes(window):
     window.viewer.go_to(20)
-    window.add_note()
-    window.notes.insertPlainText("Note on 21.")
-    window.viewer.go_to(5)
-    window.add_note()
+    assert window.notes.firstVisibleBlock().text() == "--- p. 21 ---"
+    window.viewer.go_to(29)
+    assert window.notes.firstVisibleBlock().text() == "--- p. 30 ---"
 
-    # Clicking back into the page-21 note brings the PDF back to page 21.
-    cursor = window.notes.textCursor()
-    cursor.setPosition(window.notes.toPlainText().index("Note on 21."))
-    window.notes.setTextCursor(cursor)
-    assert window.viewer.current_page == 20
 
+def test_scrolling_notes_scrolls_pdf(window):
+    marker = window.notes.marker_for(21)
+    window.notes.verticalScrollBar().setValue(marker.firstLineNumber())
+    assert window.viewer.current_page == 21
+    assert window.viewer.position() == pytest.approx(21.0, abs=0.01)
+
+
+def test_pdf_page_tops_match_qt(window):
+    tops = window.viewer.page_tops()
+    for page in (0, 1, 100, window.viewer.page_count - 1):
+        window.viewer.go_to(page)
+        assert window.viewer.verticalScrollBar().value() == tops[page]
+
+
+def test_add_note_saves_in_page_order(window):
+    window.viewer.go_to(9)
+    window.add_note()
+    window.notes.insertPlainText("Added on 10.")
     window.close()
     saved = config.notes_path(config.DEFAULT_BOOK).read_text(encoding="utf-8")
-    assert saved == "--- p. 6 ---\n\n\n--- p. 21 ---\nNote on 21."
+    assert "Note on 5.\n\n--- p. 10 ---\nAdded on 10.\n\n--- p. 21 ---" in saved
