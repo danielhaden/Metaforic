@@ -1,0 +1,24 @@
+"""Application entry point."""
+
+import sys
+from pathlib import Path
+
+from PySide6.QtWidgets import QApplication
+
+from metaforic import config
+from metaforic.main_window import MainWindow
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv if argv is None else argv
+    app = QApplication(argv)
+    app.setOrganizationName(config.ORGANIZATION)
+    app.setApplicationName(config.APPLICATION)
+
+    window = MainWindow()
+    # A path on the command line wins over the remembered book.
+    book = Path(argv[1]).expanduser() if len(argv) > 1 else config.last_book()
+    if book is not None:
+        window.open_book(book)
+    window.show()
+    return app.exec()

@@ -1,0 +1,25 @@
+[project]
+name = "metaforic"
+version = "0.1.0"
+description = "A desktop reader, translator and learning tool for German texts."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "PySide6>=6.8",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.gui-scripts]
+metaforic = "metaforic.app:main"
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["metaforic*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
