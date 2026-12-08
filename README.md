@@ -7,6 +7,15 @@ Right now it is a PDF reader: continuous scrolling, page navigation, zoom and
 fit modes, a contents sidebar for PDFs that carry an outline, and it reopens
 the last book at the page you left it.
 
+Drag across the page to select text, double-click to select a word, and
+shift-click to extend; **Edit → Copy** (Ctrl+C) copies it. The text comes from
+macOS's own text recognition (Vision, set to German), not the PDF's embedded
+text layer, which on older scans loses umlauts. Pages are read in the
+background as you reach them and cached in
+`~/Library/Application Support/Metaforic/text/`, so each is read only once.
+Copied text is reflowed: lines join into running text, words hyphenated across
+a line break are rejoined, and indented or spaced lines start new paragraphs.
+
 On the left, the ☰ menu holds **Library** (Ctrl+Shift+L), a folder tree of the
 PDFs in `~/biblio`; click a book to switch to it. The **…** button picks a
 different library folder. Books are recognised by content, so PDFs without a
@@ -31,7 +40,7 @@ Urphänomene: the ordering comes before the measuring.
 
 ## Setup
 
-Needs Python 3.12+.
+Needs Python 3.12+ and macOS (for text recognition).
 
 ```bash
 uv venv --python 3.12 .venv
@@ -59,6 +68,8 @@ QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest
 - `metaforic/main_window.py`: window, menus, toolbar, contents sidebar
 - `metaforic/pdf_viewer.py`: the PDF pane (`QPdfView` subclass)
 - `metaforic/library.py`: the library folder tree
+- `metaforic/ocr.py`: German text recognition with Apple Vision
+- `metaforic/text_layer.py`: background reading, caching, and reflowing copied text
 - `metaforic/margin.py`: the notes margin and its note cards
 - `metaforic/notes.py`: the notes file format
 - `metaforic/config.py`: library paths and saved settings

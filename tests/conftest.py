@@ -14,3 +14,18 @@ def isolated_storage(tmp_path, monkeypatch):
 @pytest.fixture(scope="session")
 def app():
     return QApplication.instance() or QApplication([])
+
+
+@pytest.fixture(autouse=True)
+def no_ocr_unless_asked(request, monkeypatch):
+    """Keep background text recognition out of tests that don't test it."""
+    if "ocr" not in request.keywords:
+        monkeypatch.setattr("metaforic.ocr.available", lambda: False)
+
+
+@pytest.fixture(autouse=True)
+def close_windows(app):
+    yield
+    from PySide6.QtWidgets import QApplication
+    for widget in QApplication.topLevelWidgets():
+        widget.close()

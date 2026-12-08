@@ -110,6 +110,9 @@ class MainWindow(QMainWindow):
         file_menu = self.menuBar().addMenu("&File")
         file_menu.addAction(self.open_action)
 
+        edit_menu = self.menuBar().addMenu("&Edit")
+        edit_menu.addAction(self.viewer.copy_action)
+
         view_menu = self.menuBar().addMenu("&View")
         for act in (self.zoom_in_action, self.zoom_out_action, self.actual_size_action,
                     self.fit_width_action, self.fit_page_action):
@@ -181,6 +184,7 @@ class MainWindow(QMainWindow):
     def _build_status_bar(self) -> None:
         self.zoom_label = QLabel()
         self.statusBar().addPermanentWidget(self.zoom_label)
+        self.viewer.status.connect(lambda text: self.statusBar().showMessage(text, 4000))
         self._update_zoom_label(self.viewer.effective_zoom())
 
     # Books
@@ -196,7 +200,7 @@ class MainWindow(QMainWindow):
 
     def open_book(self, path: Path) -> bool:
         self._save_position()
-        error = self.viewer.load(path)
+        error = self.viewer.load(path, config.text_cache_path(path))
         if error:
             QMessageBox.warning(self, "Could not open book", f"{path.name}\n\n{error}")
             return False
@@ -217,6 +221,9 @@ class MainWindow(QMainWindow):
     # Slots
 
     def _on_page_changed(self, page: int) -> None:
+        # Read ahead, so the text is usually ready before it's selected.
+        self.viewer.text_layer.request(page)
+        self.viewer.text_layer.request(min(page + 1, self.viewer.page_count - 1))
         self.page_box.blockSignals(True)
         self.page_box.setValue(page + 1)
         self.page_box.blockSignals(False)
@@ -266,6 +273,7 @@ class MainWindow(QMainWindow):
         self.splitter.setSizes([library, rest * 2 // 3, rest - rest * 2 // 3])
 
     def closeEvent(self, event) -> None:
+        self.viewer.text_layer.close()
         self._save_position()
         self.notes.save()
         s = config.settings()

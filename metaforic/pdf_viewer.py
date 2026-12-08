@@ -1,16 +1,26 @@
 """The PDF reading pane."""
 
-import math
 from bisect import bisect_right
 from pathlib import Path
 
-from PySide6.QtCore import QPointF, Signal
+from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QAction, QGuiApplication, QKeySequence, QPainter, QPalette
 from PySide6.QtPdf import QPdfDocument
 from PySide6.QtPdfWidgets import QPdfView
+from PySide6.QtWidgets import QMenu
+
+from metaforic.ocr import Word
+from metaforic.text_layer import TextLayer, join_words
 
 ZOOM_STEP = 1.2
 ZOOM_MIN = 0.1
 ZOOM_MAX = 8.0
+DRAG_START = 4  # pixels the pointer moves before a press becomes a selection
+
+# A point the pointer touched: (page, x, y in page points). Selections keep
+# points rather than words, so a press on a page whose text isn't read yet
+# still selects once it is.
+Spot = tuple[int, float, float]
 
 
 class PdfViewer(QPdfView):
@@ -18,6 +28,8 @@ class PdfViewer(QPdfView):
 
     page_changed = Signal(int)  # zero-based page index
     zoom_changed = Signal(float)
+    selection_changed = Signal(bool)  # whether anything is selected
+    status = Signal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -27,20 +39,39 @@ class PdfViewer(QPdfView):
         self.setZoomMode(QPdfView.ZoomMode.FitToWidth)
         self.setPageSpacing(12)
         self.path: Path | None = None
-        self._tops_key = None
-        self._tops: list[int] = []
+        self._rects_key = None
+        self._rects: list[QRect] = []
+
+        self.text_layer = TextLayer(self)
+        self.text_layer.page_ready.connect(self._on_page_read)
+        self.text_layer.status.connect(self.status)
+        self._anchor: Spot | None = None
+        self._focus: Spot | None = None
+        self._press: QPointF | None = None
+        self.viewport().setCursor(Qt.CursorShape.IBeamCursor)
+
+        self.copy_action = QAction("Copy", self)
+        self.copy_action.setShortcut(QKeySequence.StandardKey.Copy)
+        # Only while the pages have focus; a note card copies its own text.
+        self.copy_action.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self.copy_action.setEnabled(False)
+        self.copy_action.triggered.connect(self.copy)
+        self.addAction(self.copy_action)
 
         self.pageNavigator().currentPageChanged.connect(self.page_changed)
         self.zoomFactorChanged.connect(self._emit_zoom)
         self.zoomModeChanged.connect(self._emit_zoom)
 
-    def load(self, path: Path) -> str | None:
+    def load(self, path: Path, text_cache: Path) -> str | None:
         """Open `path`, returning an error message, or None on success."""
+        self.clear_selection()
         error = self.document.load(str(path))
         if error != QPdfDocument.Error.None_:
             self.path = None
+            self.text_layer.close()
             return _ERRORS.get(error, "The file could not be opened.")
         self.path = path
+        self.text_layer.open(path, text_cache)
         return None
 
     @property
@@ -59,42 +90,60 @@ class PdfViewer(QPdfView):
 
     # Scroll position
 
-    def page_tops(self) -> list[int]:
-        """Where each page starts in scroll coordinates, plus where a page after
-        the last would start.
+    def page_rects(self) -> list[QRect]:
+        """Each page's rectangle in document coordinates (before scrolling).
 
-        QPdfView doesn't expose its layout, so this repeats its arithmetic,
-        rounding included: each page's size at screen resolution is rounded to
-        whole pixels, then scaled for the zoom mode and rounded again.
+        QPdfView doesn't expose its layout, so this repeats its arithmetic with
+        the same Qt types, so the rounding matches: sizes at screen resolution
+        are rounded to whole pixels, then scaled for the zoom mode, and each
+        page is centred in the wider of the document and the viewport.
         """
         margins = self.documentMargins()
         res = self.logicalDpiX() / 72
         mode = self.zoomMode()
-        avail_w = self.viewport().width() - margins.left() - margins.right()
-        avail_h = self.viewport().height() - margins.top() - margins.bottom()
+        viewport = self.viewport().size()
+        spacing = self.pageSpacing()
         # Notes ask for this on every scroll step; it only changes with layout.
-        key = (self.path, self.page_count, res, mode, self.zoomFactor(),
-               avail_w, avail_h, margins.top(), self.pageSpacing())
-        if key == self._tops_key:
-            return self._tops
+        key = (self.path, self.page_count, res, mode, self.zoomFactor(), viewport,
+               margins, spacing)
+        if key == self._rects_key:
+            return self._rects
 
-        tops = []
-        y = margins.top()
+        sizes = []
         for page in range(self.page_count):
-            size = self.document.pagePointSize(page)
+            points = self.document.pagePointSize(page)
             if mode == QPdfView.ZoomMode.Custom:
-                height = _qround(size.height() * res * self.zoomFactor())
+                size = (points * res * self.zoomFactor()).toSize()
             else:
-                w, h = _qround(size.width() * res), _qround(size.height() * res)
-                factor = avail_w / w
-                if mode == QPdfView.ZoomMode.FitInView:
-                    factor = min(factor, avail_h / h)
-                height = _qround(h * factor)
-            tops.append(y)
-            y += height + self.pageSpacing()
-        tops.append(y)
-        self._tops_key, self._tops = key, tops
-        return tops
+                size = (points * res).toSize()
+                if mode == QPdfView.ZoomMode.FitToWidth:
+                    width = viewport.width() - margins.left() - margins.right()
+                    size = size * (width / size.width())
+                else:
+                    room = viewport - QSize(margins.left() + margins.right(), spacing)
+                    size = size.scaled(room, Qt.AspectRatioMode.KeepAspectRatio)
+            sizes.append(size)
+
+        widest = max((size.width() for size in sizes), default=0)
+        doc_width = max(widest + margins.left() + margins.right(), viewport.width())
+        rects = []
+        y = margins.top()
+        for size in sizes:
+            rects.append(QRect((doc_width - size.width()) // 2, y, size.width(), size.height()))
+            y += size.height() + spacing
+        self._rects_key, self._rects = key, rects
+        return rects
+
+    def page_tops(self) -> list[int]:
+        """Where each page starts in scroll coordinates, plus where a page after
+        the last would start."""
+        rects = self.page_rects()
+        if not rects:
+            return []
+        return [rect.top() for rect in rects] + [rects[-1].bottom() + 1 + self.pageSpacing()]
+
+    def scroll_offset(self) -> QPoint:
+        return QPoint(self.horizontalScrollBar().value(), self.verticalScrollBar().value())
 
     def y_for(self, position: float) -> float:
         """Scroll coordinate of a point in the book.
@@ -125,6 +174,163 @@ class PdfViewer(QPdfView):
 
     def set_position(self, position: float) -> None:
         self.verticalScrollBar().setValue(round(self.y_for(position)))
+
+    # Text selection
+
+    def spot_at(self, pos: QPointF) -> Spot | None:
+        """The page and page-point under a viewport position.
+
+        The gap below a page belongs to that page, so dragging between pages
+        keeps selecting.
+        """
+        rects = self.page_rects()
+        if not rects:
+            return None
+        doc = pos + QPointF(self.scroll_offset())
+        tops = [rect.top() for rect in rects]
+        page = min(max(bisect_right(tops, doc.y()) - 1, 0), len(rects) - 1)
+        rect = rects[page]
+        points = self.document.pagePointSize(page)
+        x = (doc.x() - rect.left()) / rect.width() * points.width()
+        y = (doc.y() - rect.top()) / rect.height() * points.height()
+        return (page, x, y)
+
+    def selection(self) -> list[tuple[int, list[Word], list[Word]]]:
+        """(page, page's words, selected words) for each page with a selection."""
+        if self._anchor is None or self._focus is None:
+            return []
+        ends = []
+        for page, x, y in (self._anchor, self._focus):
+            words = self.text_layer.words(page)
+            ends.append((page, _word_index(words, x, y) if words else None))
+        (first, start), (last, end) = sorted(ends, key=lambda e: (e[0], e[1] or 0))
+        runs = []
+        for page in range(first, last + 1):
+            words = self.text_layer.words(page)
+            if not words:
+                continue
+            lo = start if page == first and start is not None else 0
+            hi = end if page == last and end is not None else len(words) - 1
+            if lo <= hi:
+                runs.append((page, words, words[lo:hi + 1]))
+        return runs
+
+    def selected_text(self) -> str:
+        return join_words([(words, selected) for _, words, selected in self.selection()])
+
+    def copy(self) -> None:
+        text = self.selected_text()
+        if text:
+            QGuiApplication.clipboard().setText(text)
+            self.status.emit(f"Copied {len(text.split())} words")
+
+    def clear_selection(self) -> None:
+        if self._anchor is not None:
+            self._anchor = self._focus = None
+            self._selection_updated()
+
+    def _selection_updated(self) -> None:
+        has = bool(self.selection())
+        self.copy_action.setEnabled(has)
+        self.selection_changed.emit(has)
+        self.viewport().update()
+
+    def _need_text(self, spot: Spot) -> None:
+        page = spot[0]
+        if self.text_layer.words(page) is None:
+            self.text_layer.request(page)
+            self.status.emit(f"Reading the text on page {page + 1}…")
+
+    def _on_page_read(self, page: int) -> None:
+        self.status.emit("")
+        if self._anchor is not None:
+            self._selection_updated()
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() != Qt.MouseButton.LeftButton:
+            return super().mousePressEvent(event)
+        self.setFocus()
+        self._press = event.position()
+        spot = self.spot_at(event.position())
+        if event.modifiers() & Qt.KeyboardModifier.ShiftModifier and self._anchor:
+            self._focus = spot  # shift-click extends
+            self._selection_updated()
+        elif spot is not None:
+            self._need_text(spot)
+
+    def mouseMoveEvent(self, event) -> None:
+        if self._press is None or not event.buttons() & Qt.MouseButton.LeftButton:
+            return super().mouseMoveEvent(event)
+        pos = event.position()
+        if self._anchor is None or self._focus is None:
+            if (pos - self._press).manhattanLength() < DRAG_START:
+                return
+            self._anchor = self.spot_at(self._press)
+        # Dragging past the top or bottom edge scrolls the pages along.
+        height = self.viewport().height()
+        bar = self.verticalScrollBar()
+        if pos.y() < 0:
+            bar.setValue(bar.value() + round(pos.y()))
+        elif pos.y() > height:
+            bar.setValue(bar.value() + round(pos.y() - height))
+        self._focus = self.spot_at(QPointF(pos.x(), min(max(pos.y(), 0), height)))
+        if self._focus is not None:
+            self._need_text(self._focus)
+        self._selection_updated()
+
+    def mouseReleaseEvent(self, event) -> None:
+        if event.button() != Qt.MouseButton.LeftButton:
+            return super().mouseReleaseEvent(event)
+        dragged = self._press is not None and (
+            (event.position() - self._press).manhattanLength() >= DRAG_START
+        )
+        if not dragged and not event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
+            self.clear_selection()  # a plain click lets go of the selection
+        self._press = None
+
+    def mouseDoubleClickEvent(self, event) -> None:
+        if event.button() != Qt.MouseButton.LeftButton:
+            return super().mouseDoubleClickEvent(event)
+        spot = self.spot_at(event.position())
+        if spot is not None:
+            self._anchor = self._focus = spot  # one word
+            self._need_text(spot)
+            self._selection_updated()
+        self._press = None
+
+    def contextMenuEvent(self, event) -> None:
+        menu = QMenu(self)
+        menu.addAction(self.copy_action)
+        menu.exec(event.globalPos())
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        runs = self.selection()
+        if not runs:
+            return
+        painter = QPainter(self.viewport())
+        tint = self.palette().color(QPalette.ColorRole.Highlight)
+        tint.setAlpha(90)
+        offset = QPointF(self.scroll_offset())
+        rects = self.page_rects()
+        for page, _, selected in runs:
+            rect = rects[page]
+            points = self.document.pagePointSize(page)
+            sx, sy = rect.width() / points.width(), rect.height() / points.height()
+            line: list[Word] = []
+            for word in selected + [None]:
+                if line and (word is None or word.line != line[0].line):
+                    # One band per line, so the gaps between words fill in too.
+                    x0, x1 = line[0].rect[0], line[-1].rect[2]
+                    top = min(w.rect[1] for w in line)
+                    bottom = max(w.rect[3] for w in line)
+                    band = QRectF(rect.left() + x0 * sx, rect.top() + top * sy,
+                                  (x1 - x0) * sx, (bottom - top) * sy)
+                    painter.fillRect(band.translated(-offset), tint)
+                    line = []
+                if word is not None:
+                    line.append(word)
+        painter.end()
 
     # Navigation
 
@@ -194,6 +400,20 @@ _ERRORS = {
 }
 
 
-def _qround(x: float) -> int:
-    """Qt's qRound: halves round away from zero (Python's round() goes to even)."""
-    return math.floor(x + 0.5)
+def _word_index(words: list[Word], x: float, y: float) -> int:
+    """The word nearest a page point, for the ends of a selection.
+
+    Above the first line is the first word; below the last, the last word.
+    Within a line's height, it's the word under x, or the nearer line end.
+    """
+    lines: dict[int, list[int]] = {}
+    for index, word in enumerate(words):
+        lines.setdefault(word.line, []).append(index)
+    for indices in lines.values():
+        bottom = max(words[i].rect[3] for i in indices)
+        if y <= bottom:
+            for i in indices:
+                if x <= words[i].rect[2]:
+                    return i
+            return indices[-1]
+    return len(words) - 1
