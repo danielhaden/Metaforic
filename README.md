@@ -7,6 +7,11 @@ Right now it is a PDF reader: continuous scrolling, page navigation, zoom and
 fit modes, a contents sidebar for PDFs that carry an outline, and it reopens
 the last book at the page you left it.
 
+On the left, the ☰ menu holds **Library** (Ctrl+Shift+L), a folder tree of the
+PDFs in `~/biblio`; click a book to switch to it. The **…** button picks a
+different library folder. Books are recognised by content, so PDFs without a
+`.pdf` extension are listed too.
+
 To the right of the PDF is a notes margin. Each note is pinned to a point on
 a page and moves with it as you scroll, like a comment in the margin of a
 ledger. Double-click in the margin beside any line to start a note there, or
@@ -53,6 +58,7 @@ QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest
 - `metaforic/app.py`: entry point
 - `metaforic/main_window.py`: window, menus, toolbar, contents sidebar
 - `metaforic/pdf_viewer.py`: the PDF pane (`QPdfView` subclass)
+- `metaforic/library.py`: the library folder tree
 - `metaforic/margin.py`: the notes margin and its note cards
 - `metaforic/notes.py`: the notes file format
 - `metaforic/config.py`: library paths and saved settings

@@ -1,0 +1,86 @@
+import pytest
+from PySide6.QtCore import QElapsedTimer
+
+from metaforic import config
+from metaforic.library import LibraryPanel, is_pdf
+from metaforic.main_window import MainWindow
+
+
+@pytest.fixture
+def shelf(tmp_path):
+    root = tmp_path / "shelf"
+    (root / "Geometry").mkdir(parents=True)
+    (root / "Coxeter.pdf").write_bytes(b"%PDF-1.4\n")
+    (root / "Whicher (1971)").write_bytes(b"%PDF-1.5\n")  # no extension
+    (root / "notes.txt").write_text("not a book")
+    (root / "Kuhlewind (1984)").write_bytes(b"plain bytes")
+    (root / "Geometry" / "Veblen.pdf").write_bytes(b"%PDF-1.4\n")
+    return root
+
+
+def wait_for(app, condition, ms=3000):
+    timer = QElapsedTimer()
+    timer.start()
+    while not condition() and timer.elapsed() < ms:
+        app.processEvents()
+    return condition()
+
+
+def names(panel, parent=None):
+    parent = parent if parent is not None else panel.tree.rootIndex()
+    return sorted(
+        panel.proxy.index(row, 0, parent).data()
+        for row in range(panel.proxy.rowCount(parent))
+    )
+
+
+def test_is_pdf_checks_content_without_extension(shelf):
+    assert is_pdf(shelf / "Coxeter.pdf")
+    assert is_pdf(shelf / "Whicher (1971)")
+    assert not is_pdf(shelf / "notes.txt")
+    assert not is_pdf(shelf / "Kuhlewind (1984)")
+
+
+def test_tree_lists_folders_and_pdfs_only(app, shelf):
+    panel = LibraryPanel(shelf)
+    assert wait_for(app, lambda: len(names(panel)) == 3)
+    assert names(panel) == ["Coxeter.pdf", "Geometry", "Whicher (1971)"]
+
+
+def test_clicking_a_pdf_chooses_it(app, shelf):
+    panel = LibraryPanel(shelf)
+    assert wait_for(app, lambda: len(names(panel)) == 3)
+    chosen = []
+    panel.book_chosen.connect(chosen.append)
+    root = panel.tree.rootIndex()
+    for row in range(panel.proxy.rowCount(root)):
+        panel._on_activated(panel.proxy.index(row, 0, root))
+    assert chosen == [shelf / "Coxeter.pdf", shelf / "Whicher (1971)"]
+
+
+def test_window_switches_books_from_library(app, tmp_path):
+    if not config.DEFAULT_BOOK.is_file():
+        pytest.skip("default book not in ~/biblio")
+    shelf = tmp_path / "shelf"
+    shelf.mkdir()
+    (shelf / "Locher-Ernst.pdf").symlink_to(config.DEFAULT_BOOK)
+    config.remember_library_root(shelf)
+
+    window = MainWindow()
+    window.show()
+    panel = window.library
+    assert panel.root == shelf
+    assert wait_for(app, lambda: names(panel) == ["Locher-Ernst.pdf"])
+    panel._on_activated(panel.proxy.index(0, 0, panel.tree.rootIndex()))
+    assert window.viewer.path == shelf / "Locher-Ernst.pdf"
+    assert window.viewer.page_count > 0
+
+
+def test_hamburger_menu_toggles_library(app):
+    window = MainWindow()
+    window.show()
+    assert window.side_menu.actions() == [window.library_action]
+    window.library_action.trigger()
+    assert not window.library.isVisible()
+    window.library_action.trigger()
+    assert window.library.isVisible()

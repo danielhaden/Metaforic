@@ -34,6 +34,15 @@ def settings() -> QSettings:
                      ORGANIZATION, APPLICATION)
 
 
+def library_root() -> Path:
+    stored = settings().value("library/root", "", type=str)
+    return Path(stored) if stored and Path(stored).is_dir() else LIBRARY_DIR
+
+
+def remember_library_root(path: Path) -> None:
+    settings().setValue("library/root", str(path))
+
+
 def last_book() -> Path | None:
     """The book open when the app last closed, falling back to the default."""
     stored = settings().value("reader/last_book", "", type=str)

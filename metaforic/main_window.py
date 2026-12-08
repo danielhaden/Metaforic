@@ -8,16 +8,23 @@ from PySide6.QtPdf import QPdfBookmarkModel
 from PySide6.QtWidgets import (
     QDockWidget,
     QFileDialog,
+    QFrame,
+    QHBoxLayout,
     QLabel,
     QMainWindow,
+    QMenu,
     QMessageBox,
     QSpinBox,
     QSplitter,
     QToolBar,
+    QToolButton,
     QTreeView,
+    QVBoxLayout,
+    QWidget,
 )
 
 from metaforic import config
+from metaforic.library import LibraryPanel
 from metaforic.margin import NotesMargin
 from metaforic.pdf_viewer import PdfViewer
 
@@ -30,12 +37,26 @@ class MainWindow(QMainWindow):
 
         self.viewer = PdfViewer()
         self.notes = NotesMargin(self.viewer)
+        self.library = LibraryPanel(config.library_root())
+        self.library.book_chosen.connect(self.open_book)
+        self.library.root_changed.connect(config.remember_library_root)
+
         self.splitter = QSplitter(Qt.Orientation.Horizontal)
+        self.splitter.setChildrenCollapsible(False)
+        self.splitter.addWidget(self.library)
         self.splitter.addWidget(self.viewer)
         self.splitter.addWidget(self.notes)
-        self.splitter.setStretchFactor(0, 2)
-        self.splitter.setStretchFactor(1, 1)
-        self.setCentralWidget(self.splitter)
+        self.splitter.setStretchFactor(0, 0)
+        self.splitter.setStretchFactor(1, 2)
+        self.splitter.setStretchFactor(2, 1)
+
+        central = QWidget()
+        layout = QHBoxLayout(central)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addWidget(self._build_side_strip())
+        layout.addWidget(self.splitter)
+        self.setCentralWidget(central)
 
         self._build_outline()
         self._build_actions()
@@ -82,6 +103,9 @@ class MainWindow(QMainWindow):
         self.fit_page_action = action("Fit Page", v.fit_page, "Ctrl+2")
         self.add_note_action = action("Add Note", self.notes.add_note_here, "Ctrl+N")
         self.add_note_action.setEnabled(False)
+        self.library_action = action("Library", self._toggle_library, "Ctrl+Shift+L")
+        self.library_action.setCheckable(True)
+        self.library_action.setChecked(True)
 
         file_menu = self.menuBar().addMenu("&File")
         file_menu.addAction(self.open_action)
@@ -91,7 +115,10 @@ class MainWindow(QMainWindow):
                     self.fit_width_action, self.fit_page_action):
             view_menu.addAction(act)
         view_menu.addSeparator()
+        view_menu.addAction(self.library_action)
         view_menu.addAction(self.outline_dock.toggleViewAction())
+        # The strip's menu is built before the actions exist; fill it now.
+        self.side_menu.addAction(self.library_action)
 
         go_menu = self.menuBar().addMenu("&Go")
         go_menu.addAction(self.prev_action)
@@ -99,6 +126,30 @@ class MainWindow(QMainWindow):
 
         notes_menu = self.menuBar().addMenu("&Notes")
         notes_menu.addAction(self.add_note_action)
+
+    def _build_side_strip(self) -> QWidget:
+        """A narrow strip on the far left whose ☰ menu holds the panel commands."""
+        self.side_menu = QMenu(self)
+        button = QToolButton()
+        button.setText("☰")
+        button.setToolTip("Menu")
+        button.setAutoRaise(True)
+        button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        button.setMenu(self.side_menu)
+        button.setStyleSheet("QToolButton { font-size: 18px; padding: 4px 8px; }"
+                             "QToolButton::menu-indicator { image: none; }")
+
+        strip = QFrame()
+        strip.setFrameShape(QFrame.Shape.NoFrame)
+        strip.setFixedWidth(40)
+        layout = QVBoxLayout(strip)
+        layout.setContentsMargins(2, 4, 2, 4)
+        layout.addWidget(button, 0, Qt.AlignmentFlag.AlignHCenter)
+        layout.addStretch(1)
+        return strip
+
+    def _toggle_library(self, visible: bool) -> None:
+        self.library.setVisible(visible)
 
     def _build_toolbar(self) -> None:
         bar = QToolBar("Navigation", self)
@@ -157,6 +208,7 @@ class MainWindow(QMainWindow):
         self.outline.expandToDepth(0)
         self.outline_dock.setVisible(self.outline_model.rowCount() > 0)
         self.notes.load(config.notes_path(path))
+        self.library.show_book(path)
         self.add_note_action.setEnabled(True)
         self.viewer.go_to(config.last_page(path))
         self._on_page_changed(self.viewer.current_page)
@@ -192,26 +244,33 @@ class MainWindow(QMainWindow):
         if state := s.value("window/state"):
             self.restoreState(state)
         self._splitter_restored = False
-        if splitter := s.value("window/splitter"):
+        # A new key: layouts saved before the library pane had two panes.
+        if splitter := s.value("window/splitter3"):
             self._splitter_restored = self.splitter.restoreState(splitter)
+        visible = s.value("library/visible", True, type=bool)
+        self.library_action.setChecked(visible)
+        self.library.setVisible(visible)
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
         if not self._splitter_restored:
-            # First run: two thirds for the pages, once the layout has given
-            # the splitter its width (sizes set before that get redistributed).
+            # First run: a narrow library, then two thirds of the rest for the
+            # pages, once the layout has given the splitter its width (sizes
+            # set before that get redistributed).
             self._splitter_restored = True
             QTimer.singleShot(0, self._default_split)
 
     def _default_split(self) -> None:
-        width = sum(self.splitter.sizes())
-        self.splitter.setSizes([width * 2 // 3, width - width * 2 // 3])
+        library = 240 if self.library.isVisible() else 0
+        rest = sum(self.splitter.sizes()) - library
+        self.splitter.setSizes([library, rest * 2 // 3, rest - rest * 2 // 3])
 
     def closeEvent(self, event) -> None:
         self._save_position()
         self.notes.save()
         s = config.settings()
-        s.setValue("window/splitter", self.splitter.saveState())
+        s.setValue("window/splitter3", self.splitter.saveState())
+        s.setValue("library/visible", self.library_action.isChecked())
         s.setValue("window/geometry", self.saveGeometry())
         s.setValue("window/state", self.saveState())
         super().closeEvent(event)
