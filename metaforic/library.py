@@ -14,6 +14,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+TREE_FONT_SCALE = 0.85  # a touch smaller than the system font, to fit long titles
+
 
 def is_pdf(path: Path) -> bool:
     """By content, since some books in the library have no extension."""
@@ -69,6 +71,9 @@ class LibraryPanel(QWidget):
         self.tree.setSortingEnabled(True)
         self.tree.sortByColumn(0, Qt.SortOrder.AscendingOrder)
         self.tree.setTextElideMode(Qt.TextElideMode.ElideMiddle)
+        font = self.tree.font()
+        font.setPointSizeF(font.pointSizeF() * TREE_FONT_SCALE)
+        self.tree.setFont(font)
         self.tree.clicked.connect(self._on_activated)
         self.tree.activated.connect(self._on_activated)
         self.model.directoryLoaded.connect(lambda _: self._show_current())
