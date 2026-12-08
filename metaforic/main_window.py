@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from PySide6.QtCore import QModelIndex, Qt, QTimer
+from PySide6.QtCore import QModelIndex, Qt, QThread, QTimer
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtPdf import QPdfBookmarkModel
 from PySide6.QtWidgets import (
@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from metaforic import config
+from metaforic import config, dictionary
 from metaforic.library import LibraryPanel
 from metaforic.margin import NotesMargin
 from metaforic.pdf_viewer import PdfViewer
@@ -66,6 +66,8 @@ class MainWindow(QMainWindow):
         self.viewer.page_changed.connect(self._on_page_changed)
         self.viewer.zoom_changed.connect(self._update_zoom_label)
         self._restore_geometry()
+        self._dictionary_build: _BuildDictionary | None = None
+        QTimer.singleShot(0, self._open_dictionary)
 
     # Construction
 
@@ -272,7 +274,33 @@ class MainWindow(QMainWindow):
         rest = sum(self.splitter.sizes()) - library
         self.splitter.setSizes([library, rest * 2 // 3, rest - rest * 2 // 3])
 
+    # Dictionary
+
+    def _open_dictionary(self) -> None:
+        """Open the word-lookup index, building it from Ding's file if needed."""
+        index, source = config.dictionary_index_path(), config.ding_source_path()
+        if dictionary.Dictionary.is_current(index):
+            self.viewer.dictionary = dictionary.Dictionary(index)
+        elif not source.is_file():
+            self.statusBar().showMessage(
+                f"No dictionary yet: put Ding's de-en.txt.gz in {source.parent}", 10000)
+        elif self._dictionary_build is None:
+            self.statusBar().showMessage("Preparing the dictionary…")
+            self._dictionary_build = _BuildDictionary(source, index, self)
+            self._dictionary_build.finished.connect(self._on_dictionary_built)
+            self._dictionary_build.start()
+
+    def _on_dictionary_built(self) -> None:
+        build, self._dictionary_build = self._dictionary_build, None
+        if build.error:
+            self.statusBar().showMessage(f"Could not build the dictionary: {build.error}", 10000)
+        elif dictionary.Dictionary.is_current(config.dictionary_index_path()):
+            self.viewer.dictionary = dictionary.Dictionary(config.dictionary_index_path())
+            self.statusBar().showMessage("Dictionary ready", 4000)
+
     def closeEvent(self, event) -> None:
+        if self._dictionary_build is not None:
+            self._dictionary_build.wait()
         self.viewer.text_layer.close()
         self._save_position()
         self.notes.save()
@@ -282,3 +310,16 @@ class MainWindow(QMainWindow):
         s.setValue("window/geometry", self.saveGeometry())
         s.setValue("window/state", self.saveState())
         super().closeEvent(event)
+
+
+class _BuildDictionary(QThread):
+    def __init__(self, source: Path, index: Path, parent=None):
+        super().__init__(parent)
+        self.source, self.index = source, index
+        self.error = ""
+
+    def run(self) -> None:
+        try:
+            dictionary.build(self.source, self.index)
+        except Exception as error:  # a damaged or unexpected file
+            self.error = str(error)

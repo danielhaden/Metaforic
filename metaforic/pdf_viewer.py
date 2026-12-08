@@ -3,12 +3,14 @@
 from bisect import bisect_right
 from pathlib import Path
 
-from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QGuiApplication, QKeySequence, QPainter, QPalette
 from PySide6.QtPdf import QPdfDocument
 from PySide6.QtPdfWidgets import QPdfView
 from PySide6.QtWidgets import QMenu
 
+from metaforic.dictionary import Dictionary
+from metaforic.lookup_card import LookupCard
 from metaforic.ocr import Word
 from metaforic.text_layer import TextLayer, join_words
 
@@ -16,6 +18,7 @@ ZOOM_STEP = 1.2
 ZOOM_MIN = 0.1
 ZOOM_MAX = 8.0
 DRAG_START = 4  # pixels the pointer moves before a press becomes a selection
+HOVER_DELAY_MS = 450  # resting on a word this long looks it up
 
 # A point the pointer touched: (page, x, y in page points). Selections keep
 # points rather than words, so a press on a page whose text isn't read yet
@@ -50,6 +53,18 @@ class PdfViewer(QPdfView):
         self._press: QPointF | None = None
         self.viewport().setCursor(Qt.CursorShape.IBeamCursor)
 
+        # Looking up the word under a resting pointer.
+        self.dictionary: Dictionary | None = None
+        self.card = LookupCard(self.viewport())
+        self._hovered: tuple[int, int] | None = None  # (page, word index)
+        self._hover_timer = QTimer(self)
+        self._hover_timer.setSingleShot(True)
+        self._hover_timer.setInterval(HOVER_DELAY_MS)
+        self._hover_timer.timeout.connect(self._look_up_hovered)
+        self.viewport().setMouseTracking(True)
+        self.verticalScrollBar().valueChanged.connect(self._end_hover)
+        self.horizontalScrollBar().valueChanged.connect(self._end_hover)
+
         self.copy_action = QAction("Copy", self)
         self.copy_action.setShortcut(QKeySequence.StandardKey.Copy)
         # Only while the pages have focus; a note card copies its own text.
@@ -65,6 +80,7 @@ class PdfViewer(QPdfView):
     def load(self, path: Path, text_cache: Path) -> str | None:
         """Open `path`, returning an error message, or None on success."""
         self.clear_selection()
+        self._end_hover()
         error = self.document.load(str(path))
         if error != QPdfDocument.Error.None_:
             self.path = None
@@ -246,7 +262,84 @@ class PdfViewer(QPdfView):
         if self._anchor is not None:
             self._selection_updated()
 
+    # Word lookup
+
+    def word_at(self, pos: QPointF) -> tuple[int, int] | None:
+        """(page, word index) of the word right under a viewport position."""
+        spot = self.spot_at(pos)
+        if spot is None:
+            return None
+        page, x, y = spot
+        for index, word in enumerate(self.text_layer.words(page) or []):
+            x0, top, x1, bottom = word.rect
+            if x0 - 1 <= x <= x1 + 1 and top <= y <= bottom:
+                return (page, index)
+        return None
+
+    def lookup_word(self, page: int, index: int) -> str:
+        """The word to look up, rejoined if hyphenated across a line break."""
+        words = self.text_layer.words(page)
+        word = words[index]
+        text = word.text.rstrip("„“”\"'‚‘’»«).,;:!?")
+        after = words[index + 1] if index + 1 < len(words) else None
+        before = words[index - 1] if index > 0 else None
+        if (text.endswith("-") and after is not None and after.line == word.line + 1
+                and after.text[:1].islower()):
+            return text[:-1] + after.text
+        if (before is not None and before.line == word.line - 1
+                and before.text.endswith("-") and word.text[:1].islower()):
+            return before.text[:-1] + word.text
+        return word.text
+
+    def word_rect_in_viewport(self, page: int, index: int) -> QRect:
+        word = self.text_layer.words(page)[index]
+        rect = self.page_rects()[page]
+        points = self.document.pagePointSize(page)
+        sx, sy = rect.width() / points.width(), rect.height() / points.height()
+        x0, top, x1, bottom = word.rect
+        box = QRectF(rect.left() + x0 * sx, rect.top() + top * sy, (x1 - x0) * sx,
+                     (bottom - top) * sy)
+        return box.translated(-QPointF(self.scroll_offset())).toAlignedRect()
+
+    def _hover(self, pos: QPointF) -> None:
+        target = self.word_at(pos)
+        if target == self._hovered:
+            return
+        self._hovered = target
+        self.card.hide()
+        if target is None or self.dictionary is None:
+            self._hover_timer.stop()
+        else:
+            self._hover_timer.start()
+
+    def _look_up_hovered(self) -> None:
+        if self._hovered is None or self.dictionary is None:
+            return
+        page, index = self._hovered
+        if self.text_layer.words(page) is None:
+            return
+        text = self.lookup_word(page, index)
+        result = self.dictionary.lookup(text)
+        self.card.show_for(result, text, self.word_rect_in_viewport(page, index))
+
+    def _end_hover(self, *_) -> None:
+        self._hover_timer.stop()
+        self._hovered = None
+        self.card.hide()
+
+    def leaveEvent(self, event) -> None:
+        if not self.card.underMouse():
+            self._end_hover()
+        super().leaveEvent(event)
+
+    def keyPressEvent(self, event) -> None:
+        if event.key() == Qt.Key.Key_Escape and self.card.isVisible():
+            self._end_hover()
+            return
+        super().keyPressEvent(event)
+
     def mousePressEvent(self, event) -> None:
+        self._end_hover()
         if event.button() != Qt.MouseButton.LeftButton:
             return super().mousePressEvent(event)
         self.setFocus()
@@ -260,6 +353,8 @@ class PdfViewer(QPdfView):
 
     def mouseMoveEvent(self, event) -> None:
         if self._press is None or not event.buttons() & Qt.MouseButton.LeftButton:
+            if not event.buttons():
+                self._hover(event.position())
             return super().mouseMoveEvent(event)
         pos = event.position()
         if self._anchor is None or self._focus is None:

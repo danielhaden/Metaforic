@@ -16,6 +16,19 @@ background as you reach them and cached in
 Copied text is reflowed: lines join into running text, words hyphenated across
 a line break are rejoined, and indented or spaced lines start new paragraphs.
 
+Rest the pointer on a German word for about half a second and a card shows
+its English translations from the offline Ding dictionary (TU Chemnitz).
+Inflected words are traced back to forms Ding lists ("gegenseitigen" →
+gegenseitig, "aufzusteigen" → aufsteigen), compounds Ding doesn't have fall
+back to their last part, and a word hyphenated across a line is looked up
+whole. Esc or moving away hides the card.
+
+Ding is GPL and isn't bundled. Download `de-en.txt.gz` from
+<https://ftp.tu-chemnitz.de/pub/Local/urz/ding/de-en-devel/> into
+`~/Library/Application Support/Metaforic/dictionaries/`; Metaforic indexes it
+on the next launch (about a second), or run
+`.venv/bin/python -m metaforic.dictionary build`.
+
 On the left, the ☰ menu holds **Library** (Ctrl+Shift+L), a folder tree of the
 PDFs in `~/biblio`; click a book to switch to it. The **…** button picks a
 different library folder. Books are recognised by content, so PDFs without a
@@ -70,6 +83,8 @@ QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest
 - `metaforic/library.py`: the library folder tree
 - `metaforic/ocr.py`: German text recognition with Apple Vision
 - `metaforic/text_layer.py`: background reading, caching, and reflowing copied text
+- `metaforic/dictionary.py`: the Ding index and word lookups
+- `metaforic/lookup_card.py`: the hover card
 - `metaforic/margin.py`: the notes margin and its note cards
 - `metaforic/notes.py`: the notes file format
 - `metaforic/config.py`: library paths and saved settings

@@ -27,6 +27,15 @@ def notes_path(book: Path) -> Path:
     return data_dir() / "notes" / f"{book.name}.txt"
 
 
+def ding_source_path() -> Path:
+    """Where the Ding de-en dictionary file is expected (it isn't bundled)."""
+    return data_dir() / "dictionaries" / "de-en.txt.gz"
+
+
+def dictionary_index_path() -> Path:
+    return data_dir() / "dictionaries" / "de-en.sqlite"
+
+
 def text_cache_path(book: Path) -> Path:
     """The book's recognised words, so each page is only read once."""
     return data_dir() / "text" / f"{book.name}.json"
