@@ -36,6 +36,10 @@ def dictionary_index_path() -> Path:
     return data_dir() / "dictionaries" / "de-en.sqlite"
 
 
+def glossary_path(book: Path) -> Path:
+    return data_dir() / "glossaries" / f"{book.name}.tsv"
+
+
 def text_cache_path(book: Path) -> Path:
     """The book's recognised words, so each page is only read once."""
     return data_dir() / "text" / f"{book.name}.json"

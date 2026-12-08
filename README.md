@@ -34,6 +34,17 @@ PDFs in `~/biblio`; click a book to switch to it. The **…** button picks a
 different library folder. Books are recognised by content, so PDFs without a
 `.pdf` extension are listed too.
 
+The ☰ menu's **Glossary** (Ctrl+Shift+G) is the open book's own table of German
+terms and English renderings. Double-click a cell to edit either side, **+**
+adds a row, **−** or Delete removes the selected ones, the filter searches
+both columns, and double-clicking a page number turns to that page.
+Right-click a word on the page and choose **Add … to Glossary** to add it in
+its dictionary form with Ding's first sense as a starting translation
+("Leibe" → Leib, body); with a short phrase selected, the phrase is offered
+too. Each glossary is a tab-separated file in
+`~/Library/Application Support/Metaforic/glossaries/`, so it opens in a
+spreadsheet as well.
+
 To the right of the PDF is a notes margin. Each note is pinned to a point on
 a page and moves with it as you scroll, like a comment in the margin of a
 ledger. Double-click in the margin beside any line to start a note there, or
@@ -80,6 +91,7 @@ QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest
 - `metaforic/app.py`: entry point
 - `metaforic/main_window.py`: window, menus, toolbar, contents sidebar
 - `metaforic/pdf_viewer.py`: the PDF pane (`QPdfView` subclass)
+- `metaforic/glossary.py`, `glossary_panel.py`: the per-book glossary and its table
 - `metaforic/library.py`: the library folder tree
 - `metaforic/ocr.py`: German text recognition with Apple Vision
 - `metaforic/text_layer.py`: background reading, caching, and reflowing copied text

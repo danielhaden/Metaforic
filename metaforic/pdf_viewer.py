@@ -9,7 +9,8 @@ from PySide6.QtPdf import QPdfDocument
 from PySide6.QtPdfWidgets import QPdfView
 from PySide6.QtWidgets import QMenu
 
-from metaforic.dictionary import Dictionary
+from metaforic.dictionary import Dictionary, clean_word
+from metaforic.glossary import Term
 from metaforic.lookup_card import LookupCard
 from metaforic.ocr import Word
 from metaforic.text_layer import TextLayer, join_words
@@ -19,6 +20,7 @@ ZOOM_MIN = 0.1
 ZOOM_MAX = 8.0
 DRAG_START = 4  # pixels the pointer moves before a press becomes a selection
 HOVER_DELAY_MS = 450  # resting on a word this long looks it up
+GLOSSARY_PHRASE_WORDS = 8  # longer selections aren't offered as glossary terms
 
 # A point the pointer touched: (page, x, y in page points). Selections keep
 # points rather than words, so a press on a page whose text isn't read yet
@@ -32,6 +34,7 @@ class PdfViewer(QPdfView):
     page_changed = Signal(int)  # zero-based page index
     zoom_changed = Signal(float)
     selection_changed = Signal(bool)  # whether anything is selected
+    glossary_requested = Signal(object)  # Term
     status = Signal(str)
 
     def __init__(self, parent=None):
@@ -393,10 +396,37 @@ class PdfViewer(QPdfView):
             self._selection_updated()
         self._press = None
 
+    def glossary_term(self, page: int, index: int) -> Term:
+        """A glossary entry for a word on the page: its dictionary form and
+        first English sense when the dictionary knows it."""
+        text = self.lookup_word(page, index)
+        if self.dictionary is None:
+            return Term(clean_word(text), "", page)
+        german, english = self.dictionary.headword(text)
+        return Term(german, english, page)
+
     def contextMenuEvent(self, event) -> None:
+        self._end_hover()
+        self.context_menu(QPointF(event.pos())).exec(event.globalPos())
+
+    def context_menu(self, pos: QPointF) -> QMenu:
+        """The right-click menu for a viewport position."""
         menu = QMenu(self)
+        target = self.word_at(pos)
+        if target is not None and self.text_layer.words(target[0]):
+            term = self.glossary_term(*target)
+            menu.addAction(f"Add “{term.german}” to Glossary",
+                           lambda: self.glossary_requested.emit(term))
+        runs = self.selection()
+        phrase = self.selected_text()
+        if runs and 1 < len(phrase.split()) <= GLOSSARY_PHRASE_WORDS:
+            term = Term(" ".join(phrase.split()), "", runs[0][0])
+            menu.addAction(f"Add “{term.german}” to Glossary",
+                           lambda: self.glossary_requested.emit(term))
+        if menu.actions():
+            menu.addSeparator()
         menu.addAction(self.copy_action)
-        menu.exec(event.globalPos())
+        return menu
 
     def paintEvent(self, event) -> None:
         super().paintEvent(event)

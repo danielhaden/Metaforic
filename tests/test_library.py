@@ -76,11 +76,17 @@ def test_window_switches_books_from_library(app, tmp_path):
     assert window.viewer.page_count > 0
 
 
-def test_hamburger_menu_toggles_library(app):
+def test_hamburger_menu_switches_between_panels(app):
     window = MainWindow()
     window.show()
-    assert window.side_menu.actions() == [window.library_action]
+    assert window.side_menu.actions() == [window.library_action, window.glossary_action]
+    assert window.side_pane.currentWidget() is window.library
+    window.glossary_action.trigger()
+    assert window.side_pane.isVisible()
+    assert window.side_pane.currentWidget() is window.glossary
+    assert not window.library_action.isChecked()
+    window.glossary_action.trigger()  # the one showing: hides the pane
+    assert not window.side_pane.isVisible()
     window.library_action.trigger()
-    assert not window.library.isVisible()
-    window.library_action.trigger()
-    assert window.library.isVisible()
+    assert window.side_pane.isVisible()
+    assert window.side_pane.currentWidget() is window.library

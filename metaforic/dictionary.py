@@ -23,7 +23,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-INDEX_VERSION = 2
+INDEX_VERSION = 3
 
 # Grammar marks in braces; subject fields in brackets; notes in parentheses.
 _BRACES = re.compile(r"\{([^}]*)\}")
@@ -62,18 +62,22 @@ def clean_word(text: str) -> str:
     return word.strip(_PUNCTUATION)
 
 
+def single_words(german: str) -> list[tuple[str, int]]:
+    """The synonyms in a German sub-entry that are single words, as written,
+    with each one's place among the synonyms."""
+    found = []
+    # Annotations go first: braces can hold semicolons ("{lag; gelegen}").
+    plain = _PARENS.sub(" ", _BRACKETS.sub(" ", _BRACES.sub(" ", german)))
+    for place, synonym in enumerate(plain.split(";")):
+        words = [w for w in synonym.split() if w not in _OBJECTS]
+        if len(words) == 1 and (word := words[0].strip("/,.")):
+            found.append((word, place))
+    return found
+
+
 def headword_keys(german: str) -> list[tuple[str, int]]:
-    """The single words a German sub-entry can be looked up by, with each
-    one's place among the sub-entry's synonyms."""
-    keys = []
-    for place, synonym in enumerate(german.split(";")):
-        text = _PARENS.sub(" ", _BRACKETS.sub(" ", _BRACES.sub(" ", synonym)))
-        words = [w for w in text.split() if w not in _OBJECTS]
-        if len(words) == 1:
-            key = words[0].strip("/,.").casefold()
-            if key:
-                keys.append((key, place))
-    return keys
+    """The keys a German sub-entry can be looked up by, with their places."""
+    return [(word.casefold(), place) for word, place in single_words(german)]
 
 
 def build(source: Path, destination: Path) -> int:
@@ -146,6 +150,36 @@ class Dictionary:
                 if entries := self._entries(candidate, limit):
                     return Result(word, candidate, "compound", entries)
         return None
+
+    def headword(self, text: str) -> tuple[str, str]:
+        """A word's dictionary form, as Ding writes it, and its first English
+        sense: what a glossary entry starts from. The word itself and no
+        English when Ding has no headword for it."""
+        word = clean_word(text)
+        key = word.casefold()
+        for candidate in (key, *_base_forms(key)):
+            rows = self.db.execute(
+                """
+                SELECT e.german, e.english FROM forms f JOIN entries e ON e.id = f.entry
+                WHERE f.key = ? AND f.sub = 0 ORDER BY f.place > 0, e.id LIMIT 20
+                """,
+                (candidate,),
+            ).fetchall()
+            found = [
+                (next(w for w, _ in single_words(german) if w.casefold() == candidate), english)
+                for german, english in rows
+            ]
+            if not found:
+                continue
+            # Keep a lowercase word a verb or adjective, not the noun made from
+            # it ("aufsteigen", not "Aufsteigen"), and a noun a noun.
+            written, english = next(
+                ((w, e) for w, e in found if w[:1].isupper() == word[:1].isupper()), found[0]
+            )
+            # Braces can hold semicolons ("to lie {lay; lain}"): drop them first.
+            plain = _BRACKETS.sub(" ", _BRACES.sub(" ", english))
+            return written, " ".join(plain.split(";")[0].split())
+        return word, ""
 
     def _entries(self, key: str, limit: int) -> list[Entry]:
         # Entries headed by the word itself first ("Ebene {f}" before

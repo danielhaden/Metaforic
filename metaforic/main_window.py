@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from PySide6.QtCore import QModelIndex, Qt, QThread, QTimer
-from PySide6.QtGui import QAction, QKeySequence
+from PySide6.QtGui import QAction, QActionGroup, QKeySequence
 from PySide6.QtPdf import QPdfBookmarkModel
 from PySide6.QtWidgets import (
     QDockWidget,
@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QSpinBox,
     QSplitter,
+    QStackedWidget,
     QToolBar,
     QToolButton,
     QTreeView,
@@ -24,6 +25,8 @@ from PySide6.QtWidgets import (
 )
 
 from metaforic import config, dictionary
+from metaforic.glossary import Term
+from metaforic.glossary_panel import GlossaryPanel
 from metaforic.library import LibraryPanel
 from metaforic.margin import NotesMargin
 from metaforic.pdf_viewer import PdfViewer
@@ -40,10 +43,17 @@ class MainWindow(QMainWindow):
         self.library = LibraryPanel(config.library_root())
         self.library.book_chosen.connect(self.open_book)
         self.library.root_changed.connect(config.remember_library_root)
+        self.glossary = GlossaryPanel()
+        self.glossary.page_requested.connect(self.viewer.go_to)
+        self.viewer.glossary_requested.connect(self.add_to_glossary)
+        # The ☰ menu's panels share the left pane, one at a time.
+        self.side_pane = QStackedWidget()
+        self.side_pane.addWidget(self.library)
+        self.side_pane.addWidget(self.glossary)
 
         self.splitter = QSplitter(Qt.Orientation.Horizontal)
         self.splitter.setChildrenCollapsible(False)
-        self.splitter.addWidget(self.library)
+        self.splitter.addWidget(self.side_pane)
         self.splitter.addWidget(self.viewer)
         self.splitter.addWidget(self.notes)
         self.splitter.setStretchFactor(0, 0)
@@ -105,8 +115,17 @@ class MainWindow(QMainWindow):
         self.fit_page_action = action("Fit Page", v.fit_page, "Ctrl+2")
         self.add_note_action = action("Add Note", self.notes.add_note_here, "Ctrl+N")
         self.add_note_action.setEnabled(False)
-        self.library_action = action("Library", self._toggle_library, "Ctrl+Shift+L")
-        self.library_action.setCheckable(True)
+        self.library_action = action("Library", lambda: self._show_side(self.library),
+                                     "Ctrl+Shift+L")
+        self.glossary_action = action("Glossary", lambda: self._show_side(self.glossary),
+                                      "Ctrl+Shift+G")
+        # Choosing the panel that's showing hides the pane again.
+        self.side_group = QActionGroup(self)
+        self.side_group.setExclusionPolicy(QActionGroup.ExclusionPolicy.ExclusiveOptional)
+        self.side_actions = {self.library: self.library_action, self.glossary: self.glossary_action}
+        for act in self.side_actions.values():
+            act.setCheckable(True)
+            self.side_group.addAction(act)
         self.library_action.setChecked(True)
 
         file_menu = self.menuBar().addMenu("&File")
@@ -121,9 +140,11 @@ class MainWindow(QMainWindow):
             view_menu.addAction(act)
         view_menu.addSeparator()
         view_menu.addAction(self.library_action)
+        view_menu.addAction(self.glossary_action)
         view_menu.addAction(self.outline_dock.toggleViewAction())
         # The strip's menu is built before the actions exist; fill it now.
         self.side_menu.addAction(self.library_action)
+        self.side_menu.addAction(self.glossary_action)
 
         go_menu = self.menuBar().addMenu("&Go")
         go_menu.addAction(self.prev_action)
@@ -153,8 +174,16 @@ class MainWindow(QMainWindow):
         layout.addStretch(1)
         return strip
 
-    def _toggle_library(self, visible: bool) -> None:
-        self.library.setVisible(visible)
+    def _show_side(self, panel: QWidget) -> None:
+        if self.side_actions[panel].isChecked():
+            self.side_pane.setCurrentWidget(panel)
+            self.side_pane.show()
+        else:
+            self.side_pane.hide()
+
+    def show_panel(self, panel: QWidget) -> None:
+        self.side_actions[panel].setChecked(True)
+        self._show_side(panel)
 
     def _build_toolbar(self) -> None:
         bar = QToolBar("Navigation", self)
@@ -215,6 +244,7 @@ class MainWindow(QMainWindow):
         self.outline_dock.setVisible(self.outline_model.rowCount() > 0)
         self.notes.load(config.notes_path(path))
         self.library.show_book(path)
+        self.glossary.load(config.glossary_path(path), self.viewer.title())
         self.add_note_action.setEnabled(True)
         self.viewer.go_to(config.last_page(path))
         self._on_page_changed(self.viewer.current_page)
@@ -256,9 +286,13 @@ class MainWindow(QMainWindow):
         # A new key: layouts saved before the library pane had two panes.
         if splitter := s.value("window/splitter3"):
             self._splitter_restored = self.splitter.restoreState(splitter)
-        visible = s.value("library/visible", True, type=bool)
-        self.library_action.setChecked(visible)
-        self.library.setVisible(visible)
+        shown = s.value("side/panel", "library", type=str)
+        panels = {"library": self.library, "glossary": self.glossary}
+        if shown in panels:
+            self.show_panel(panels[shown])
+        else:
+            self.library_action.setChecked(False)
+            self.side_pane.hide()
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
@@ -270,9 +304,18 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(0, self._default_split)
 
     def _default_split(self) -> None:
-        library = 240 if self.library.isVisible() else 0
-        rest = sum(self.splitter.sizes()) - library
-        self.splitter.setSizes([library, rest * 2 // 3, rest - rest * 2 // 3])
+        side = 260 if self.side_pane.isVisible() else 0
+        rest = sum(self.splitter.sizes()) - side
+        self.splitter.setSizes([side, rest * 2 // 3, rest - rest * 2 // 3])
+
+    # Glossary
+
+    def add_to_glossary(self, term: Term) -> None:
+        self.show_panel(self.glossary)
+        if self.glossary.add_term(term):
+            self.statusBar().showMessage(f"Added “{term.german}” to the glossary", 4000)
+        else:
+            self.statusBar().showMessage(f"“{term.german}” is already in the glossary", 4000)
 
     # Dictionary
 
@@ -306,7 +349,11 @@ class MainWindow(QMainWindow):
         self.notes.save()
         s = config.settings()
         s.setValue("window/splitter3", self.splitter.saveState())
-        s.setValue("library/visible", self.library_action.isChecked())
+        checked = self.side_group.checkedAction()
+        shown = next((name for name, panel in (("library", self.library),
+                                               ("glossary", self.glossary))
+                      if self.side_actions[panel] is checked), "")
+        s.setValue("side/panel", shown)
         s.setValue("window/geometry", self.saveGeometry())
         s.setValue("window/state", self.saveState())
         super().closeEvent(event)
