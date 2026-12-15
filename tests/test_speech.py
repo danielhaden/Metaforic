@@ -36,7 +36,8 @@ def test_card_shows_speak_buttons_only_when_speech_works(app):
     card.show_for(result, "aufzusteigen", QRect(10, 10, 60, 14))
     app.processEvents()
     buttons = [b for b in card.findChildren(QPushButton) if not b.isHidden()]
-    assert [b.text() for b in buttons] == ["🔊 aufzusteigen", "🔊 aufsteigen"]
+    assert [b.text() for b in buttons] == ["aufzusteigen", "aufsteigen"]
+    assert not buttons[0].icon().isNull()
     buttons[1].click()
     assert said == ["aufsteigen"]
 
@@ -69,3 +70,23 @@ def test_a_real_voice_speaks_and_caches_a_word(app):
         app.processEvents()
     speaker.close()
     assert wav.is_file() and wav.stat().st_size > 10000
+
+
+def test_p_says_the_word_on_a_showing_card(app):
+    from PySide6.QtWidgets import QApplication
+    from metaforic.main_window import MainWindow
+    window = MainWindow()
+    window.show()
+    said = []
+    window.speaker.say = said.append
+    card = window.viewer.card
+    card.can_speak = True
+    assert not window.say_action.isEnabled()  # P types as usual
+    result = Result("aufzusteigen", "aufsteigen", "form", [])
+    card.show_for(result, "aufzusteigen", QRect(10, 10, 60, 14))
+    assert window.say_action.isEnabled()
+    assert window.say_action.shortcut().toString() == "P"
+    window.say_action.trigger()
+    assert said == ["aufzusteigen"]
+    card.hide()
+    assert not window.say_action.isEnabled()

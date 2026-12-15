@@ -351,11 +351,6 @@ class PdfViewer(QPdfView):
         if event.key() == Qt.Key.Key_Escape and self.card.isVisible():
             self._end_hover()
             return
-        # S says the word on the card, as written, without reaching for it.
-        if (event.key() == Qt.Key.Key_S and not event.modifiers()
-                and self.card.isVisible() and self.card.forms):
-            self.say(self.card.forms[0])
-            return
         super().keyPressEvent(event)
 
     def mousePressEvent(self, event) -> None:

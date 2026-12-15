@@ -115,7 +115,8 @@ class MainWindow(QMainWindow):
         viewer = pane.viewer
         viewer.speaker = self.speaker
         viewer.card.can_speak = self.speaker.available()
-        viewer.card.speak_tooltip = "Say it (or press S)"
+        viewer.card.speak_tooltip = "Say it (or press P)"
+        viewer.card.shown.connect(lambda _: self._update_say_action())
         pane.activated.connect(lambda: self.set_active(pane))
         viewer.page_changed.connect(lambda page: self._on_page_changed(pane, page))
         viewer.zoom_changed.connect(
@@ -167,6 +168,11 @@ class MainWindow(QMainWindow):
         self.fit_page_action = action("Fit Page", lambda: self.viewer.fit_page(), "Ctrl+2")
         self.add_note_action = action("Add Note", lambda: self.notes.add_note_here(), "Ctrl+N")
         self.add_note_action.setEnabled(False)
+        # P says the word on a showing hover card, for when reaching the card
+        # with the pointer would make it go away. Enabled only while a card
+        # shows, so P types as usual everywhere else.
+        self.say_action = action("Say Hovered Word", self.say_hovered_word, "P")
+        self.say_action.setEnabled(False)
         self.follow_action = action("Follow Links While Scrolling", self._on_follow_toggled)
         self.follow_action.setCheckable(True)
         self.follow_action.setChecked(config.settings().value("reader/follow", True, type=bool))
@@ -203,6 +209,7 @@ class MainWindow(QMainWindow):
             view_menu.addAction(act)
         view_menu.addSeparator()
         view_menu.addAction(self.follow_action)
+        view_menu.addAction(self.say_action)
         view_menu.addSeparator()
         view_menu.addAction(self.library_action)
         view_menu.addAction(self.glossary_action)
@@ -578,6 +585,20 @@ class MainWindow(QMainWindow):
             self.splitter.setSizes([side, rest, 0])
         for pane in (self.main, self.beside):
             pane.default_split()
+
+    # Speech
+
+    def _showing_card(self):
+        return next((pane.viewer.card for pane in (self.main, self.beside)
+                     if pane.viewer.card.isVisible() and pane.viewer.card.forms), None)
+
+    def _update_say_action(self) -> None:
+        self.say_action.setEnabled(self._showing_card() is not None)
+
+    def say_hovered_word(self) -> None:
+        """Say the word on the hover card that's showing, as written."""
+        if (card := self._showing_card()) is not None:
+            self.speaker.say(card.forms[0])
 
     # Glossary
 

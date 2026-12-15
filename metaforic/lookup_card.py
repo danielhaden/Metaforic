@@ -3,13 +3,16 @@
 import html
 import re
 
-from PySide6.QtCore import QRect, Qt, Signal
+from PySide6.QtCore import QPointF, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from metaforic.dictionary import Result, clean_word
 
 CARD_WIDTH = 380
 MARGIN = 8  # from the viewport's edges, and between the word and the card
+ICON_SIZE = 14
+ICON_COLOR = QColor(80, 80, 80)  # dark grey
 
 _GRAMMAR = re.compile(r"\{([^}]*)\}")
 _FIELD = re.compile(r"\s*\[[^\]]*\]")
@@ -19,6 +22,35 @@ def _german(text: str) -> str:
     """A Ding headword for display: fields dropped, grammar marks in italics."""
     text = html.escape(_FIELD.sub("", text))
     return _GRAMMAR.sub(r"<i style='color:gray'>\1</i>", text)
+
+
+def speaker_icon(size: int = ICON_SIZE, color: QColor = ICON_COLOR) -> QIcon:
+    """A plain speaker with one sound wave, drawn rather than an emoji."""
+    icon = QIcon()
+    for scale in (1, 2):  # sharp on Retina screens too
+        pixmap = QPixmap(size * scale, size * scale)
+        pixmap.setDevicePixelRatio(scale)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        u = size / 14  # drawn on a 14-unit grid
+        body = QPainterPath()
+        body.moveTo(1 * u, 5 * u)
+        body.lineTo(4 * u, 5 * u)
+        body.lineTo(8 * u, 1.5 * u)
+        body.lineTo(8 * u, 12.5 * u)
+        body.lineTo(4 * u, 9 * u)
+        body.lineTo(1 * u, 9 * u)
+        body.closeSubpath()
+        painter.fillPath(body, color)
+        pen = QPen(color, 1.4 * u)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        painter.setPen(pen)
+        painter.drawArc(QRectF(QPointF(6 * u, 3.5 * u), QPointF(12 * u, 10.5 * u)),
+                        -50 * 16, 100 * 16)
+        painter.end()
+        icon.addPixmap(pixmap)
+    return icon
 
 
 def spoken_forms(result: Result | None, word: str) -> list[str]:
@@ -53,6 +85,7 @@ def card_html(result: Result | None, word: str) -> str:
 
 class LookupCard(QFrame):
     speak_requested = Signal(str)
+    shown = Signal(bool)  # appeared or went away
 
     def __init__(self, parent: QWidget):
         super().__init__(parent)
@@ -98,13 +131,22 @@ class LookupCard(QFrame):
             if item.widget() is not None:
                 item.widget().deleteLater()
         for form in forms:
-            button = QPushButton(f"🔊 {form}")
+            button = QPushButton(speaker_icon(), form)
+            button.setIconSize(QSize(ICON_SIZE, ICON_SIZE))
             button.setFlat(True)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.setToolTip(self.speak_tooltip)
             button.clicked.connect(lambda _=False, text=form: self.speak_requested.emit(text))
             self.speech.addWidget(button)
         self.speech.addStretch(1)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self.shown.emit(True)
+
+    def hideEvent(self, event) -> None:
+        super().hideEvent(event)
+        self.shown.emit(False)
 
     def leaveEvent(self, event) -> None:
         self.hide()

@@ -23,9 +23,11 @@ gegenseitig, "aufzusteigen" → aufsteigen), compounds Ding doesn't have fall
 back to their last part, and a word hyphenated across a line is looked up
 whole. Esc or moving away hides the card.
 
-With speech set up (below), the card has 🔊 buttons that say the word aloud,
-as written and, when it differs, in its dictionary form ("aufzusteigen",
-"aufsteigen"); pressing S while the card is showing says the word as written.
+With speech set up (below), the card has speaker buttons that say the word
+aloud, as written and, when it differs, in its dictionary form
+("aufzusteigen", "aufsteigen"). Pressing P while the card is showing says the
+word as written, which is handy when reaching for the card would make it go
+away; anywhere else P types as usual.
 Speech uses [Piper](https://github.com/OHF-Voice/piper1-gpl), a neural voice
 that runs offline: the voice loads in about a second the first time, then each
 word takes a fifth of a second, and is kept so it plays instantly next time.
