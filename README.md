@@ -51,9 +51,27 @@ Locher-Ernst Übersetzung/
   metaforic.json         the project's books, each with a fixed id
   Projektive Geometrie.pdf
   glossary.tsv           one glossary for every book in the project
+  links.tsv              links between places in its books
   notes/<book id>/Notes.txt   each book's margin notes
   .metaforic/            recognised text; it can be rebuilt
 ```
+
+### Reading two books together
+
+To read a book beside another, such as a German original and its English
+translation, right-click the second in the library and choose **Open Beside**
+(or **File → Open Beside…**, Ctrl+Shift+O). Each book has its own notes margin.
+The toolbar, menus, and glossary follow whichever book you last clicked, whose
+name is in bold above it; ✕ closes the book beside.
+
+Within a project, places in two books can be linked. Right-click a passage and
+choose **Start Link Here**, then right-click the matching passage in the other
+book and choose **Link to Here**. Each end shows a ⇄ badge at the page's edge:
+click it to bring the other end level with it, opening its book beside if need
+be, or right-click it to remove the link. While **View → Follow Links While
+Scrolling** is on, scrolling either book keeps the other level with it,
+matching the places between links proportionally. A project's links are kept in
+its `links.tsv`.
 
 A book added to a project brings its existing notes, recognised text, and
 glossary terms with it. A PDF put into a project folder by hand joins the
@@ -125,6 +143,8 @@ QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest
 - `metaforic/pdf_viewer.py`: the PDF pane (`QPdfView` subclass)
 - `metaforic/glossary.py`, `glossary_panel.py`: the glossary and its table
 - `metaforic/project.py`: project folders, and where each book's files are kept
+- `metaforic/reader.py`: a reader, one book with its notes margin; the window has two
+- `metaforic/links.py`: links between books, and following one book with another
 - `metaforic/library.py`: the library folder tree
 - `metaforic/ocr.py`: German text recognition with Apple Vision
 - `metaforic/text_layer.py`: background reading, caching, and reflowing copied text

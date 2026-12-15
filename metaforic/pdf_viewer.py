@@ -21,6 +21,7 @@ ZOOM_MAX = 8.0
 DRAG_START = 4  # pixels the pointer moves before a press becomes a selection
 HOVER_DELAY_MS = 450  # resting on a word this long looks it up
 GLOSSARY_PHRASE_WORDS = 8  # longer selections aren't offered as glossary terms
+MARK_SIZE = QSize(20, 16)  # a link's badge at the page's right edge
 
 # A point the pointer touched: (page, x, y in page points). Selections keep
 # points rather than words, so a press on a page whose text isn't read yet
@@ -35,6 +36,7 @@ class PdfViewer(QPdfView):
     zoom_changed = Signal(float)
     selection_changed = Signal(bool)  # whether anything is selected
     glossary_requested = Signal(object)  # Term
+    mark_clicked = Signal(object)  # the payload of a link mark
     status = Signal(str)
 
     def __init__(self, parent=None):
@@ -47,6 +49,10 @@ class PdfViewer(QPdfView):
         self.path: Path | None = None
         self._rects_key = None
         self._rects: list[QRect] = []
+        # Link badges: (position in the book, payload), drawn at the page edge.
+        self.link_marks: list[tuple[float, object]] = []
+        # Callables (menu, viewport position) that add to the right-click menu.
+        self.menu_extensions: list = []
 
         self.text_layer = TextLayer(self)
         self.text_layer.page_ready.connect(self._on_page_read)
@@ -346,6 +352,10 @@ class PdfViewer(QPdfView):
         if event.button() != Qt.MouseButton.LeftButton:
             return super().mousePressEvent(event)
         self.setFocus()
+        if (mark := self.mark_at(event.position())) is not None:
+            self._press = None
+            self.mark_clicked.emit(mark)
+            return
         self._press = event.position()
         spot = self.spot_at(event.position())
         if event.modifiers() & Qt.KeyboardModifier.ShiftModifier and self._anchor:
@@ -423,17 +433,68 @@ class PdfViewer(QPdfView):
             term = Term(" ".join(phrase.split()), "", runs[0][0])
             menu.addAction(f"Add “{term.german}” to Glossary",
                            lambda: self.glossary_requested.emit(term))
-        if menu.actions():
+        for extend in self.menu_extensions:
+            if menu.actions() and not menu.actions()[-1].isSeparator():
+                menu.addSeparator()
+            extend(menu, pos)
+        if menu.actions() and not menu.actions()[-1].isSeparator():
             menu.addSeparator()
         menu.addAction(self.copy_action)
         return menu
 
+    # Link marks
+
+    def mark_rect(self, position: float) -> QRectF:
+        """Where a link's badge is drawn, in viewport coordinates: at the
+        right edge of its page, centred on its point."""
+        rects = self.page_rects()
+        if not rects:
+            return QRectF()
+        page = rects[min(max(int(position), 0), len(rects) - 1)]
+        offset = self.scroll_offset()
+        x = page.right() - offset.x() - MARK_SIZE.width() - 4
+        y = self.y_for(position) - offset.y() - MARK_SIZE.height() / 2
+        return QRectF(QPointF(x, y), QSize(MARK_SIZE))
+
+    def mark_at(self, pos: QPointF):
+        """The payload of the link mark under a viewport position, if any."""
+        for position, payload in self.link_marks:
+            if self.mark_rect(position).adjusted(-2, -2, 2, 2).contains(pos):
+                return payload
+        return None
+
+    def set_link_marks(self, marks: list[tuple[float, object]]) -> None:
+        self.link_marks = marks
+        self.viewport().update()
+
+    def _paint_marks(self, painter: QPainter) -> None:
+        if not self.link_marks:
+            return
+        palette = self.palette()
+        fill = palette.color(QPalette.ColorRole.Highlight)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        visible = QRectF(self.viewport().rect())
+        for position, _ in self.link_marks:
+            rect = self.mark_rect(position)
+            if not rect.intersects(visible):
+                continue
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(fill)
+            painter.drawRoundedRect(rect, 4, 4)
+            painter.setPen(palette.color(QPalette.ColorRole.HighlightedText))
+            painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, "⇄")
+
     def paintEvent(self, event) -> None:
         super().paintEvent(event)
+        painter = QPainter(self.viewport())
+        self._paint_selection(painter)
+        self._paint_marks(painter)
+        painter.end()
+
+    def _paint_selection(self, painter: QPainter) -> None:
         runs = self.selection()
         if not runs:
             return
-        painter = QPainter(self.viewport())
         tint = self.palette().color(QPalette.ColorRole.Highlight)
         tint.setAlpha(90)
         offset = QPointF(self.scroll_offset())
@@ -455,7 +516,6 @@ class PdfViewer(QPdfView):
                     line = []
                 if word is not None:
                     line.append(word)
-        painter.end()
 
     # Navigation
 

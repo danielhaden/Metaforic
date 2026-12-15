@@ -90,3 +90,13 @@ def remember_page(path: Path, page: int) -> None:
 def _key(path: Path) -> str:
     # QSettings treats "/" as a group separator, so flatten the path.
     return str(path).replace("/", "|")
+
+
+def beside_book() -> Path | None:
+    """The book open beside the main one when the app last closed, if any."""
+    stored = settings().value("reader/beside_book", "", type=str)
+    return Path(stored) if stored and Path(stored).is_file() else None
+
+
+def remember_beside_book(path: Path | None) -> None:
+    settings().setValue("reader/beside_book", str(path) if path else "")

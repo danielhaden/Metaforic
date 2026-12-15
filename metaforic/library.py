@@ -100,6 +100,7 @@ def unused_name(folder: Path, name: str = NEW_FOLDER) -> str:
 
 class LibraryPanel(QWidget):
     book_chosen = Signal(Path)
+    book_beside = Signal(Path)  # to read alongside the open one
     root_changed = Signal(Path)
 
     def __init__(self, root: Path, parent=None):
@@ -187,6 +188,11 @@ class LibraryPanel(QWidget):
         """The tree's right-click menu for the item at pos (viewport coordinates)."""
         index = self.tree.indexAt(pos)
         menu = QMenu(self)
+        if index.isValid() and not self._is_dir(index):
+            book = self._path(index)
+            menu.addAction("Open", lambda: self.book_chosen.emit(book))
+            menu.addAction("Open Beside", lambda: self.book_beside.emit(book))
+            menu.addSeparator()
         where = self._folder_for(index)
         menu.addAction("New Folder", lambda: self.new_folder(where))
         project = project_for(where / "_") if self.root is not None else None

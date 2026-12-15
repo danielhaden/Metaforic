@@ -135,8 +135,9 @@ def test_new_folder_goes_where_right_clicked(app, shelf):
     panel.context_menu(pos).actions()[0].trigger()
     assert (shelf / "Geometry" / "New Folder").is_dir()
     pos = panel.tree.visualRect(rows["Coxeter.pdf"]).center()
-    assert menu_texts(panel.context_menu(pos)) == ["New Folder", "New Project"]
-    panel.context_menu(pos).actions()[0].trigger()
+    assert menu_texts(panel.context_menu(pos)) == ["Open", "Open Beside", "", "New Folder",
+                                                    "New Project"]
+    menu_action(panel.context_menu(pos), "New Folder").trigger()
     assert (shelf / "New Folder 2").is_dir()
 
 

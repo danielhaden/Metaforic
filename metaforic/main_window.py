@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from PySide6.QtCore import QModelIndex, Qt, QThread, QTimer
+from PySide6.QtCore import QModelIndex, QPointF, Qt, QThread, QTimer
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence
 from PySide6.QtPdf import QPdfBookmarkModel
 from PySide6.QtWidgets import (
@@ -28,9 +28,8 @@ from metaforic import config, dictionary
 from metaforic.glossary import Term
 from metaforic.glossary_panel import GlossaryPanel
 from metaforic.library import LibraryPanel
-from metaforic.margin import NotesMargin
-from metaforic.pdf_viewer import PdfViewer
-from metaforic.project import Storage, storage_for
+from metaforic.links import Anchor, Link, Links
+from metaforic.reader import ReaderPane
 
 
 class MainWindow(QMainWindow):
@@ -39,15 +38,23 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(config.APPLICATION)
         self.resize(1500, 900)
 
-        self.viewer = PdfViewer()
-        self.storage: Storage | None = None  # where the open book's files are
-        self.notes = NotesMargin(self.viewer)
+        # Two readers: the main one, and one beside it for a second book
+        # such as a translation. The window's commands act on the active one.
+        self.main = ReaderPane()
+        self.beside = ReaderPane(closable=True)
+        self.beside.hide()
+        self.beside.close_requested.connect(self.close_beside)
+        self.active = self.main
+        self._links: dict[Path, Links] = {}  # by project folder
+        self._link_start: tuple[Path, Anchor] | None = None  # (project, first end)
+        self._following = False
+
         self.library = LibraryPanel(config.library_root())
         self.library.book_chosen.connect(self.open_book)
+        self.library.book_beside.connect(self.open_beside)
         self.library.root_changed.connect(config.remember_library_root)
         self.glossary = GlossaryPanel()
         self.glossary.page_requested.connect(self.go_to_book_page)
-        self.viewer.glossary_requested.connect(self.add_to_glossary)
         # The ☰ menu's panels share the left pane, one at a time.
         self.side_pane = QStackedWidget()
         self.side_pane.addWidget(self.library)
@@ -56,10 +63,10 @@ class MainWindow(QMainWindow):
         self.splitter = QSplitter(Qt.Orientation.Horizontal)
         self.splitter.setChildrenCollapsible(False)
         self.splitter.addWidget(self.side_pane)
-        self.splitter.addWidget(self.viewer)
-        self.splitter.addWidget(self.notes)
+        self.splitter.addWidget(self.main)
+        self.splitter.addWidget(self.beside)
         self.splitter.setStretchFactor(0, 0)
-        self.splitter.setStretchFactor(1, 2)
+        self.splitter.setStretchFactor(1, 1)
         self.splitter.setStretchFactor(2, 1)
 
         central = QWidget()
@@ -74,14 +81,44 @@ class MainWindow(QMainWindow):
         self._build_actions()
         self._build_toolbar()
         self._build_status_bar()
+        for pane in (self.main, self.beside):
+            self._connect(pane)
+        self.main.set_active(True)
 
-        self.viewer.page_changed.connect(self._on_page_changed)
-        self.viewer.zoom_changed.connect(self._update_zoom_label)
         self._restore_geometry()
         self._dictionary_build: _BuildDictionary | None = None
         QTimer.singleShot(0, self._open_dictionary)
 
+    # The active reader's parts, which most commands act on.
+
+    @property
+    def viewer(self):
+        return self.active.viewer
+
+    @property
+    def notes(self):
+        return self.active.notes
+
+    @property
+    def storage(self):
+        return self.active.storage
+
+    def other(self, pane: ReaderPane) -> ReaderPane:
+        return self.beside if pane is self.main else self.main
+
     # Construction
+
+    def _connect(self, pane: ReaderPane) -> None:
+        viewer = pane.viewer
+        pane.activated.connect(lambda: self.set_active(pane))
+        viewer.page_changed.connect(lambda page: self._on_page_changed(pane, page))
+        viewer.zoom_changed.connect(
+            lambda factor: pane is self.active and self._update_zoom_label(factor))
+        viewer.status.connect(lambda text: self.statusBar().showMessage(text, 4000))
+        viewer.glossary_requested.connect(lambda term: self._add_from(pane, term))
+        viewer.mark_clicked.connect(lambda link: self.follow_link(pane, link))
+        viewer.menu_extensions.append(lambda menu, pos: self._link_menu(pane, menu, pos))
+        viewer.verticalScrollBar().valueChanged.connect(lambda _: self._on_scrolled(pane))
 
     def _build_outline(self) -> None:
         self.outline_model = QPdfBookmarkModel(self)
@@ -106,18 +143,29 @@ class MainWindow(QMainWindow):
                 act.setShortcut(shortcut)
             return act
 
-        v = self.viewer
         self.open_action = action("Open…", self.choose_book, QKeySequence.StandardKey.Open)
+        self.open_beside_action = action("Open Beside…", self.choose_beside, "Ctrl+Shift+O")
+        self.close_beside_action = action("Close Book Beside", self.close_beside)
+        self.close_beside_action.setEnabled(False)
         self.choose_library_action = action("Choose Library Folder…", self.choose_library_folder)
-        self.prev_action = action("Previous", v.previous_page, Qt.Key.Key_PageUp)
-        self.next_action = action("Next", v.next_page, Qt.Key.Key_PageDown)
-        self.zoom_in_action = action("Zoom In", v.zoom_in, QKeySequence.StandardKey.ZoomIn)
-        self.zoom_out_action = action("Zoom Out", v.zoom_out, QKeySequence.StandardKey.ZoomOut)
-        self.actual_size_action = action("Actual Size", v.actual_size, "Ctrl+0")
-        self.fit_width_action = action("Fit Width", v.fit_width, "Ctrl+1")
-        self.fit_page_action = action("Fit Page", v.fit_page, "Ctrl+2")
-        self.add_note_action = action("Add Note", self.notes.add_note_here, "Ctrl+N")
+        self.prev_action = action("Previous", lambda: self.viewer.previous_page(),
+                                  Qt.Key.Key_PageUp)
+        self.next_action = action("Next", lambda: self.viewer.next_page(), Qt.Key.Key_PageDown)
+        self.zoom_in_action = action("Zoom In", lambda: self.viewer.zoom_in(),
+                                     QKeySequence.StandardKey.ZoomIn)
+        self.zoom_out_action = action("Zoom Out", lambda: self.viewer.zoom_out(),
+                                      QKeySequence.StandardKey.ZoomOut)
+        self.actual_size_action = action("Actual Size", lambda: self.viewer.actual_size(),
+                                         "Ctrl+0")
+        self.fit_width_action = action("Fit Width", lambda: self.viewer.fit_width(), "Ctrl+1")
+        self.fit_page_action = action("Fit Page", lambda: self.viewer.fit_page(), "Ctrl+2")
+        self.add_note_action = action("Add Note", lambda: self.notes.add_note_here(), "Ctrl+N")
         self.add_note_action.setEnabled(False)
+        self.follow_action = action("Follow Links While Scrolling", self._on_follow_toggled)
+        self.follow_action.setCheckable(True)
+        self.follow_action.setChecked(config.settings().value("reader/follow", True, type=bool))
+        self.follow_action.setToolTip(
+            "Scroll the book beside along with this one, matched by their links")
         self.library_action = action("Library", lambda: self._show_side(self.library),
                                      "Ctrl+Shift+L")
         self.glossary_action = action("Glossary", lambda: self._show_side(self.glossary),
@@ -133,16 +181,22 @@ class MainWindow(QMainWindow):
 
         file_menu = self.menuBar().addMenu("&File")
         file_menu.addAction(self.open_action)
+        file_menu.addAction(self.open_beside_action)
+        file_menu.addAction(self.close_beside_action)
         file_menu.addSeparator()
         file_menu.addAction(self.choose_library_action)
 
-        edit_menu = self.menuBar().addMenu("&Edit")
-        edit_menu.addAction(self.viewer.copy_action)
+        # Each reader has its own Copy, for the shortcut to work in it; the
+        # menu shows the active one's.
+        self.edit_menu = self.menuBar().addMenu("&Edit")
+        self.edit_menu.addAction(self.viewer.copy_action)
 
         view_menu = self.menuBar().addMenu("&View")
         for act in (self.zoom_in_action, self.zoom_out_action, self.actual_size_action,
                     self.fit_width_action, self.fit_page_action):
             view_menu.addAction(act)
+        view_menu.addSeparator()
+        view_menu.addAction(self.follow_action)
         view_menu.addSeparator()
         view_menu.addAction(self.library_action)
         view_menu.addAction(self.glossary_action)
@@ -224,68 +278,249 @@ class MainWindow(QMainWindow):
     def _build_status_bar(self) -> None:
         self.zoom_label = QLabel()
         self.statusBar().addPermanentWidget(self.zoom_label)
-        self.viewer.status.connect(lambda text: self.statusBar().showMessage(text, 4000))
         self._update_zoom_label(self.viewer.effective_zoom())
 
     # Books
 
     def choose_book(self) -> None:
+        if name := self._pick_book("Open Book"):
+            self.open_book(name)
+
+    def choose_beside(self) -> None:
+        if name := self._pick_book("Open Beside"):
+            self.open_beside(name)
+
+    def _pick_book(self, caption: str) -> Path | None:
         start = str(self.viewer.path.parent if self.viewer.path else config.library_root())
         # No "*.pdf" filter alone: some books in the library have no extension.
         name, _ = QFileDialog.getOpenFileName(
-            self, "Open Book", start, "PDF files (*.pdf);;All files (*)"
+            self, caption, start, "PDF files (*.pdf);;All files (*)"
         )
-        if name:
-            self.open_book(Path(name))
+        return Path(name) if name else None
 
-    def open_book(self, path: Path) -> bool:
-        self._save_position()
-        storage = storage_for(path)
-        error = self.viewer.load(path, storage.text_cache)
+    def open_book(self, path: Path, pane: ReaderPane | None = None) -> bool:
+        """Open a book in a reader, the active one unless another is given."""
+        pane = pane or self.active
+        error = pane.open(path)
         if error:
             QMessageBox.warning(self, "Could not open book", f"{path.name}\n\n{error}")
             return False
+        if pane is self.main:
+            config.remember_book(path)
+        else:
+            config.remember_beside_book(path)
+        self.set_active(pane, refresh=True)
+        self._refresh_marks()
+        self._on_page_changed(pane, pane.viewer.current_page)
+        return True
 
-        self.storage = storage
-        config.remember_book(path)
-        self.setWindowTitle(f"{self.viewer.title()} — {config.APPLICATION}")
-        self.page_box.setMaximum(self.viewer.page_count)
-        self.page_count_label.setText(f" of {self.viewer.page_count} ")
+    def open_beside(self, path: Path) -> bool:
+        """Open a book beside the main one, for reading the two together."""
+        if not self.beside.isVisible():
+            self._show_beside()
+        return self.open_book(path, self.beside)
+
+    def close_beside(self) -> None:
+        if not self.beside.isVisible():
+            return
+        self.beside.close_book()
+        self.beside.hide()
+        self.main.header.hide()
+        self.beside.header.hide()
+        self.close_beside_action.setEnabled(False)
+        config.remember_beside_book(None)
+        self.set_active(self.main)
+
+    def _show_beside(self) -> None:
+        sizes = self.splitter.sizes()
+        self.beside.show()
+        self.main.header.show()
+        self.beside.header.show()
+        self.close_beside_action.setEnabled(True)
+        # The two books share the space the main one had.
+        room = sizes[1] + sizes[2]
+        self.splitter.setSizes([sizes[0], room - room // 2, room // 2])
+        QTimer.singleShot(0, self.beside.default_split)
+
+    def set_active(self, pane: ReaderPane, refresh: bool = False) -> None:
+        """Make a reader the one the window's commands, toolbar, and panels
+        follow."""
+        if pane is self.active and not refresh:
+            return
+        self.active = pane
+        for each in (self.main, self.beside):
+            each.set_active(each is pane)
+        viewer = pane.viewer
+        self.outline_model.setDocument(viewer.document)
         self.outline.expandToDepth(0)
-        self.outline_dock.setVisible(self.outline_model.rowCount() > 0)
-        self.notes.load(storage.notes)
-        self.library.show_book(path)
+        if refresh:
+            self.outline_dock.setVisible(self.outline_model.rowCount() > 0)
+        self.edit_menu.clear()
+        self.edit_menu.addAction(viewer.copy_action)
+        self.add_note_action.setEnabled(pane.path is not None)
+        self._update_zoom_label(viewer.effective_zoom())
+        if pane.path is None:
+            return
+        self.setWindowTitle(f"{viewer.title()} — {config.APPLICATION}")
+        self.page_box.blockSignals(True)
+        self.page_box.setMaximum(viewer.page_count)
+        self.page_box.blockSignals(False)
+        self.page_count_label.setText(f" of {viewer.page_count} ")
+        self._on_page_changed(pane, viewer.current_page)
+        self.library.show_book(pane.path)
+        storage = pane.storage
         if storage.project is not None:
             self.glossary.load(storage.glossary, storage.project.title,
                                storage.project.book_names())
         else:
-            self.glossary.load(storage.glossary, self.viewer.title())
-        self.add_note_action.setEnabled(True)
-        self.viewer.go_to(config.last_page(path))
-        self._on_page_changed(self.viewer.current_page)
-        return True
+            self.glossary.load(storage.glossary, viewer.title())
 
     def go_to_book_page(self, book_id: str, page: int) -> None:
         """Turn to a page, in another of the project's books if need be."""
-        if book_id and self.storage is not None and self.storage.project is not None \
-                and book_id != self.storage.book_id:
-            path = self.storage.project.book_path(book_id)
-            if path is None or not path.is_file() or not self.open_book(path):
-                self.statusBar().showMessage("That book isn't in this project", 4000)
-                return
+        pane = self.active
+        if book_id and pane.project is not None and book_id != pane.book_id:
+            other = self.other(pane)
+            if other.isVisible() and other.book_id == book_id and self._same_project(pane, other):
+                self.set_active(other)
+            else:
+                path = pane.project.book_path(book_id)
+                if path is None or not path.is_file() or not self.open_book(path):
+                    self.statusBar().showMessage("That book isn't in this project", 4000)
+                    return
         self.viewer.go_to(page)
+
+    # Links
+
+    def links_for(self, pane: ReaderPane) -> Links | None:
+        """The links of the project the pane's book is in, if it's in one."""
+        project = pane.project
+        if project is None:
+            return None
+        if project.root not in self._links:
+            self._links[project.root] = Links(project.links_path)
+        return self._links[project.root]
+
+    def _same_project(self, a: ReaderPane, b: ReaderPane) -> bool:
+        return a.project is not None and b.project is not None \
+            and a.project.root == b.project.root
+
+    def _refresh_marks(self) -> None:
+        for pane in (self.main, self.beside):
+            links = self.links_for(pane)
+            marks = [(end.position, link) for end, link in links.in_book(pane.book_id)] \
+                if links is not None and pane.isVisible() else []
+            pane.viewer.set_link_marks(marks)
+
+    def _position_at(self, pane: ReaderPane, pos: QPointF) -> float:
+        return pane.viewer.position_at(pane.viewer.verticalScrollBar().value() + pos.y())
+
+    def _link_menu(self, pane: ReaderPane, menu: QMenu, pos: QPointF) -> None:
+        """The linking commands in a reader's right-click menu."""
+        links = self.links_for(pane)
+        if links is None:
+            return  # links are between a project's books
+        if (link := pane.viewer.mark_at(pos)) is not None:
+            menu.addAction("Follow Link", lambda: self.follow_link(pane, link))
+            menu.addAction("Remove Link", lambda: self.remove_link(pane, link))
+            return
+        here = Anchor(pane.book_id, round(self._position_at(pane, pos), 4))
+        start = self._link_start
+        if start is not None and start[0] == pane.project.root and start[1] != here:
+            menu.addAction("Link to Here", lambda: self.finish_link(pane, here))
+            menu.addAction("Cancel Link", self.cancel_link)
+        else:
+            menu.addAction("Start Link Here", lambda: self.start_link(pane, here))
+
+    def start_link(self, pane: ReaderPane, here: Anchor) -> None:
+        self._link_start = (pane.project.root, here)
+        self.statusBar().showMessage(
+            f"Linking from p. {int(here.position) + 1} of {pane.viewer.title()}: "
+            "right-click the matching place and choose Link to Here")
+
+    def finish_link(self, pane: ReaderPane, here: Anchor) -> Link | None:
+        if self._link_start is None:
+            return None
+        _, start = self._link_start
+        self._link_start = None
+        link = self.links_for(pane).add(start, here)
+        self._refresh_marks()
+        self.statusBar().showMessage("Linked", 4000)
+        return link
+
+    def cancel_link(self) -> None:
+        self._link_start = None
+        self.statusBar().clearMessage()
+
+    def remove_link(self, pane: ReaderPane, link: Link) -> None:
+        self.links_for(pane).remove(link)
+        self._refresh_marks()
+
+    def follow_link(self, pane: ReaderPane, link: Link) -> None:
+        """Show a link's other end, level with this end, beside this book
+        (opening its book there if need be)."""
+        here = link.end_in(pane.book_id)
+        if here is None:
+            return
+        there = link.other_end(here)
+        level = pane.viewer.y_for(here.position) - pane.viewer.verticalScrollBar().value()
+        other = self.other(pane)
+        if there.book == pane.book_id:
+            target = pane
+        elif other.isVisible() and other.book_id == there.book and self._same_project(pane, other):
+            target = other
+        else:
+            path = pane.project.book_path(there.book)
+            if path is None or not path.is_file():
+                self.statusBar().showMessage("The linked book isn't in this project", 4000)
+                return
+            opened = self.open_beside(path) if pane is self.main else self.open_book(path, other)
+            if not opened:
+                return
+            self.set_active(pane)
+            target = other
+
+        def show() -> None:
+            self._following = True
+            target.show_position_at(there.position, level)
+            self._following = False
+
+        show()
+        QTimer.singleShot(0, show)  # again once a newly shown reader has its size
+
+    def _on_scrolled(self, pane: ReaderPane) -> None:
+        """Keep the book beside level with this one, by their links."""
+        if self._following or not self.follow_action.isChecked() or not self.beside.isVisible():
+            return
+        other = self.other(pane)
+        if not self._same_project(pane, other):
+            return
+        middle = pane.viewer.viewport().height() / 2
+        target = self.links_for(pane).follow(pane.book_id, other.book_id, pane.middle_position())
+        if target is None:
+            return
+        self._following = True
+        other.show_position_at(target, middle)
+        self._following = False
+
+    def _on_follow_toggled(self, on: bool) -> None:
+        config.settings().setValue("reader/follow", on)
+        if on:
+            self._on_scrolled(self.active)
 
     # Slots
 
-    def _on_page_changed(self, page: int) -> None:
+    def _on_page_changed(self, pane: ReaderPane, page: int) -> None:
         # Read ahead, so the text is usually ready before it's selected.
-        self.viewer.text_layer.request(page)
-        self.viewer.text_layer.request(min(page + 1, self.viewer.page_count - 1))
+        viewer = pane.viewer
+        viewer.text_layer.request(page)
+        viewer.text_layer.request(min(page + 1, viewer.page_count - 1))
+        if pane is not self.active:
+            return
         self.page_box.blockSignals(True)
         self.page_box.setValue(page + 1)
         self.page_box.blockSignals(False)
         self.prev_action.setEnabled(page > 0)
-        self.next_action.setEnabled(page < self.viewer.page_count - 1)
+        self.next_action.setEnabled(page < viewer.page_count - 1)
 
     def _on_outline_activated(self, index: QModelIndex) -> None:
         page = index.data(int(QPdfBookmarkModel.Role.Page))
@@ -297,10 +532,6 @@ class MainWindow(QMainWindow):
 
     # Persistence
 
-    def _save_position(self) -> None:
-        if self.viewer.path is not None:
-            config.remember_page(self.viewer.path, self.viewer.current_page)
-
     def _restore_geometry(self) -> None:
         s = config.settings()
         if geometry := s.value("window/geometry"):
@@ -308,9 +539,13 @@ class MainWindow(QMainWindow):
         if state := s.value("window/state"):
             self.restoreState(state)
         self._splitter_restored = False
-        # A new key: layouts saved before the library pane had two panes.
-        if splitter := s.value("window/splitter3"):
+        # A new key: the layout changed when the second reader came.
+        if splitter := s.value("window/splitter4"):
             self._splitter_restored = self.splitter.restoreState(splitter)
+            for pane, key in ((self.main, "window/reader_main"),
+                              (self.beside, "window/reader_beside")):
+                if inner := s.value(key):
+                    pane.splitter.restoreState(inner)
         shown = s.value("side/panel", "library", type=str)
         panels = {"library": self.library, "glossary": self.glossary}
         if shown in panels:
@@ -322,18 +557,27 @@ class MainWindow(QMainWindow):
     def showEvent(self, event) -> None:
         super().showEvent(event)
         if not self._splitter_restored:
-            # First run: a narrow library, then two thirds of the rest for the
-            # pages, once the layout has given the splitter its width (sizes
-            # set before that get redistributed).
+            # First run: a narrow library, the rest for the book, once the
+            # layout has given the splitter its width (sizes set before that
+            # get redistributed).
             self._splitter_restored = True
             QTimer.singleShot(0, self._default_split)
 
     def _default_split(self) -> None:
         side = 260 if self.side_pane.isVisible() else 0
         rest = sum(self.splitter.sizes()) - side
-        self.splitter.setSizes([side, rest * 2 // 3, rest - rest * 2 // 3])
+        if self.beside.isVisible():
+            self.splitter.setSizes([side, rest - rest // 2, rest // 2])
+        else:
+            self.splitter.setSizes([side, rest, 0])
+        for pane in (self.main, self.beside):
+            pane.default_split()
 
     # Glossary
+
+    def _add_from(self, pane: ReaderPane, term: Term) -> None:
+        self.set_active(pane)
+        self.add_to_glossary(term)
 
     def add_to_glossary(self, term: Term) -> None:
         if self.storage is not None:
@@ -350,7 +594,7 @@ class MainWindow(QMainWindow):
         """Open the word-lookup index, building it from Ding's file if needed."""
         index, source = config.dictionary_index_path(), config.ding_source_path()
         if dictionary.Dictionary.is_current(index):
-            self.viewer.dictionary = dictionary.Dictionary(index)
+            self._use_dictionary(dictionary.Dictionary(index))
         elif not source.is_file():
             self.statusBar().showMessage(
                 f"No dictionary yet: put Ding's de-en.txt.gz in {source.parent}", 10000)
@@ -360,22 +604,27 @@ class MainWindow(QMainWindow):
             self._dictionary_build.finished.connect(self._on_dictionary_built)
             self._dictionary_build.start()
 
+    def _use_dictionary(self, ding: dictionary.Dictionary) -> None:
+        for pane in (self.main, self.beside):
+            pane.viewer.dictionary = ding
+
     def _on_dictionary_built(self) -> None:
         build, self._dictionary_build = self._dictionary_build, None
         if build.error:
             self.statusBar().showMessage(f"Could not build the dictionary: {build.error}", 10000)
         elif dictionary.Dictionary.is_current(config.dictionary_index_path()):
-            self.viewer.dictionary = dictionary.Dictionary(config.dictionary_index_path())
+            self._use_dictionary(dictionary.Dictionary(config.dictionary_index_path()))
             self.statusBar().showMessage("Dictionary ready", 4000)
 
     def closeEvent(self, event) -> None:
         if self._dictionary_build is not None:
             self._dictionary_build.wait()
-        self.viewer.text_layer.close()
-        self._save_position()
-        self.notes.save()
+        for pane in (self.main, self.beside):
+            pane.close_book()
         s = config.settings()
-        s.setValue("window/splitter3", self.splitter.saveState())
+        s.setValue("window/splitter4", self.splitter.saveState())
+        s.setValue("window/reader_main", self.main.splitter.saveState())
+        s.setValue("window/reader_beside", self.beside.splitter.saveState())
         checked = self.side_group.checkedAction()
         shown = next((name for name, panel in (("library", self.library),
                                                ("glossary", self.glossary))

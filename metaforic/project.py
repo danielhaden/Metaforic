@@ -7,6 +7,7 @@ A project is a folder in the library with a `metaforic.json` manifest:
       metaforic.json        the books, each with an id that never changes
       Projektive Geometrie.pdf
       glossary.tsv          one glossary for the whole project
+      links.tsv             links between points in its books
       notes/<book id>/      each book's margin notes: one file per set
         Notes.txt           (one set per book for now)
       .metaforic/           recognised text and the like; can be rebuilt
@@ -81,6 +82,10 @@ class Project:
     @property
     def glossary_path(self) -> Path:
         return self.root / "glossary.tsv"
+
+    @property
+    def links_path(self) -> Path:
+        return self.root / "links.tsv"
 
     def save(self) -> None:
         body = {"version": 1, "books": self.books}
