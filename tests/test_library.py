@@ -1,8 +1,9 @@
 import pytest
-from PySide6.QtCore import QElapsedTimer
+from PySide6.QtCore import QElapsedTimer, Qt
+from PySide6.QtWidgets import QAbstractItemView
 
 from metaforic import config
-from metaforic.library import LibraryPanel, is_pdf
+from metaforic.library import LibraryPanel, is_pdf, unused_name
 from metaforic.main_window import MainWindow
 
 
@@ -90,3 +91,68 @@ def test_hamburger_menu_switches_between_panels(app):
     window.library_action.trigger()
     assert window.side_pane.isVisible()
     assert window.side_pane.currentWidget() is window.library
+
+
+def menu_texts(menu):
+    return [a.text() for a in menu.actions()]
+
+
+def test_unused_name_counts_up(tmp_path):
+    assert unused_name(tmp_path) == "New Folder"
+    (tmp_path / "New Folder").mkdir()
+    (tmp_path / "New Folder 2").mkdir()
+    assert unused_name(tmp_path) == "New Folder 3"
+
+
+def test_new_folder_goes_where_right_clicked(app, shelf):
+    panel = LibraryPanel(shelf)
+    panel.resize(300, 400)
+    panel.show()
+    assert wait_for(app, lambda: len(names(panel)) == 3)
+    root = panel.tree.rootIndex()
+    rows = {panel.proxy.index(r, 0, root).data(): panel.proxy.index(r, 0, root)
+            for r in range(panel.proxy.rowCount(root))}
+
+    # On empty space: at the top of the library.
+    blank = panel.tree.viewport().rect().bottomLeft()
+    blank.setY(blank.y() - 2)
+    assert menu_texts(panel.context_menu(blank)) == ["New Folder"]
+    panel.context_menu(blank).actions()[0].trigger()
+    assert (shelf / "New Folder").is_dir()
+    assert panel.tree.state() == QAbstractItemView.State.EditingState
+    assert panel._path(panel.tree.currentIndex()) == shelf / "New Folder"
+
+    # On a folder: inside it. On a book: beside it.
+    panel.tree.closePersistentEditor(panel.tree.currentIndex())
+    pos = panel.tree.visualRect(rows["Geometry"]).center()
+    assert menu_texts(panel.context_menu(pos)) == ["New Folder", "Rename Folder"]
+    panel.context_menu(pos).actions()[0].trigger()
+    assert (shelf / "Geometry" / "New Folder").is_dir()
+    pos = panel.tree.visualRect(rows["Coxeter.pdf"]).center()
+    assert menu_texts(panel.context_menu(pos)) == ["New Folder"]
+    panel.context_menu(pos).actions()[0].trigger()
+    assert (shelf / "New Folder 2").is_dir()
+
+
+def test_folders_rename_but_books_dont(app, shelf):
+    panel = LibraryPanel(shelf)
+    assert wait_for(app, lambda: len(names(panel)) == 3)
+    root = panel.tree.rootIndex()
+    rows = {panel.proxy.index(r, 0, root).data(): panel.proxy.index(r, 0, root)
+            for r in range(panel.proxy.rowCount(root))}
+    assert not panel.proxy.flags(rows["Coxeter.pdf"]) & Qt.ItemFlag.ItemIsEditable
+    assert panel.proxy.setData(rows["Geometry"], "Projective Geometry")
+    assert (shelf / "Projective Geometry" / "Veblen.pdf").is_file()
+
+
+def test_folder_holding_the_open_book_keeps_its_name(app, shelf):
+    panel = LibraryPanel(shelf)
+    panel.resize(300, 400)
+    panel.show()
+    panel.show_book(shelf / "Geometry" / "Veblen.pdf")
+    assert wait_for(app, lambda: len(names(panel)) == 3)
+    root = panel.tree.rootIndex()
+    geometry = next(panel.proxy.index(r, 0, root) for r in range(panel.proxy.rowCount(root))
+                    if panel.proxy.index(r, 0, root).data() == "Geometry")
+    menu = panel.context_menu(panel.tree.visualRect(geometry).center())
+    assert not menu.actions()[1].isEnabled()

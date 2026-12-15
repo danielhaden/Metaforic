@@ -32,7 +32,11 @@ on the next launch (about a second), or run
 On the left, the ☰ menu holds **Library** (Ctrl+Shift+L), a folder tree of the
 PDFs in `~/biblio`; click a book to switch to it. The **…** button picks a
 different library folder. Books are recognised by content, so PDFs without a
-`.pdf` extension are listed too.
+`.pdf` extension are listed too. Right-click in the tree for **New Folder**
+(inside the folder clicked, beside the book clicked, or at the top) and
+**Rename Folder**. Books themselves aren't renamed there, since their notes and
+glossary are kept under their file names, and the folder holding the open book
+keeps its name while it's open.
 
 The ☰ menu's **Glossary** (Ctrl+Shift+G) is the open book's own table of German
 terms and English renderings. Double-click a cell to edit either side, **+**
