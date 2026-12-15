@@ -60,3 +60,16 @@ def test_page_tops_match_qt(app, zoom):
     for page in (1, 100, window.viewer.page_count - 1, 0):
         window.viewer.go_to(page)
         assert window.viewer.verticalScrollBar().value() == tops[page]
+
+
+def test_contents_start_hidden_and_are_remembered(app):
+    window = MainWindow()
+    window.show()
+    window.open_book(config.DEFAULT_BOOK)
+    assert not window.outline_dock.isVisible()  # waits to be asked for
+    window.outline_dock.toggleViewAction().trigger()
+    assert window.outline_dock.isVisible()
+    window.close()
+    reopened = MainWindow()
+    reopened.show()
+    assert reopened.outline_dock.isVisible()

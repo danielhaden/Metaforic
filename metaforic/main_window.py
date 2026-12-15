@@ -147,6 +147,8 @@ class MainWindow(QMainWindow):
         self.outline_dock.setObjectName("outline_dock")
         self.outline_dock.setWidget(self.outline)
         self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.outline_dock)
+        # Hidden until asked for, with View → Contents; then remembered.
+        self.outline_dock.hide()
 
     def _build_actions(self) -> None:
         def action(text, slot, shortcut=None):
@@ -430,8 +432,6 @@ class MainWindow(QMainWindow):
         viewer = pane.viewer
         self.outline_model.setDocument(viewer.document)
         self.outline.expandToDepth(0)
-        if refresh:
-            self.outline_dock.setVisible(self.outline_model.rowCount() > 0)
         self.edit_menu.clear()
         self.edit_menu.addAction(viewer.copy_action)
         self.add_note_action.setEnabled(pane.path is not None)
@@ -626,6 +626,8 @@ class MainWindow(QMainWindow):
             self.restoreGeometry(geometry)
         if state := s.value("window/state"):
             self.restoreState(state)
+        # Its own key, so it starts hidden even where a saved layout showed it.
+        self.outline_dock.setVisible(s.value("outline/visible", False, type=bool))
         self._splitter_restored = False
         # A new key: the layout changed when the second reader came.
         if splitter := s.value("window/splitter4"):
@@ -734,6 +736,7 @@ class MainWindow(QMainWindow):
         s.setValue("side/panel", shown)
         s.setValue("window/geometry", self.saveGeometry())
         s.setValue("window/state", self.saveState())
+        s.setValue("outline/visible", self.outline_dock.isVisible())
         super().closeEvent(event)
 
 
