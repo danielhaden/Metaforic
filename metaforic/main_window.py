@@ -41,8 +41,8 @@ class MainWindow(QMainWindow):
 
         # Two readers: the main one, and one beside it for a second book
         # such as a translation. The window's commands act on the active one.
-        self.main = ReaderPane()
-        self.beside = ReaderPane(closable=True)
+        self.main = ReaderPane("main")
+        self.beside = ReaderPane("beside", closable=True)
         self.beside.hide()
         self.beside.close_requested.connect(self.close_beside)
         self.active = self.main
@@ -123,6 +123,7 @@ class MainWindow(QMainWindow):
         viewer.card.speak_tooltip = "Say it (or press P)"
         viewer.card.shown.connect(lambda _: self._update_say_action())
         pane.activated.connect(lambda: self.set_active(pane))
+        pane.notes_toggled.connect(lambda _: self._sync_notes_action())
         viewer.page_changed.connect(lambda page: self._on_page_changed(pane, page))
         viewer.zoom_changed.connect(
             lambda factor: pane is self.active and self._update_zoom_label(factor))
@@ -171,8 +172,11 @@ class MainWindow(QMainWindow):
                                          "Ctrl+0")
         self.fit_width_action = action("Fit Width", lambda: self.viewer.fit_width(), "Ctrl+1")
         self.fit_page_action = action("Fit Page", lambda: self.viewer.fit_page(), "Ctrl+2")
-        self.add_note_action = action("Add Note", lambda: self.notes.add_note_here(), "Ctrl+N")
+        self.add_note_action = action("Add Note", self.add_note, "Ctrl+N")
         self.add_note_action.setEnabled(False)
+        self.notes_margin_action = action(
+            "Show Notes Margin", lambda on: self.active.set_notes_visible(on), "Ctrl+Shift+N")
+        self.notes_margin_action.setCheckable(True)
         # P says the word on a showing hover card, for when reaching the card
         # with the pointer would make it go away. Enabled only while a card
         # shows, so P types as usual everywhere else.
@@ -233,6 +237,7 @@ class MainWindow(QMainWindow):
 
         notes_menu = self.menuBar().addMenu("&Notes")
         notes_menu.addAction(self.add_note_action)
+        notes_menu.addAction(self.notes_margin_action)
 
     def _build_side_strip(self) -> QWidget:
         """A narrow strip on the far left whose ☰ menu holds the panel commands."""
@@ -430,6 +435,7 @@ class MainWindow(QMainWindow):
         self.edit_menu.clear()
         self.edit_menu.addAction(viewer.copy_action)
         self.add_note_action.setEnabled(pane.path is not None)
+        self._sync_notes_action()
         self._update_zoom_label(viewer.effective_zoom())
         if pane.path is None:
             return
@@ -446,6 +452,16 @@ class MainWindow(QMainWindow):
                                storage.project.book_names())
         else:
             self.glossary.load(storage.glossary, viewer.title())
+
+    def add_note(self) -> None:
+        """Add a note in the active book, bringing its margin back if hidden."""
+        self.active.set_notes_visible(True)
+        self.notes.add_note_here()
+
+    def _sync_notes_action(self) -> None:
+        self.notes_margin_action.blockSignals(True)
+        self.notes_margin_action.setChecked(self.active.notes_visible)
+        self.notes_margin_action.blockSignals(False)
 
     def go_to_book_page(self, book_id: str, page: int) -> None:
         """Turn to a page, in another of the project's books if need be."""

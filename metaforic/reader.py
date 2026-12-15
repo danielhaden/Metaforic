@@ -27,11 +27,15 @@ from metaforic.project import Storage, storage_for
 class ReaderPane(QWidget):
     activated = Signal()  # clicked or focused: the window's commands act on it
     close_requested = Signal()
+    notes_toggled = Signal(bool)  # the notes margin shown or hidden
 
-    def __init__(self, closable: bool = False, parent=None):
+    def __init__(self, name: str, closable: bool = False, parent=None):
         super().__init__(parent)
+        self.name = name  # "main" or "beside", for remembering its settings
         self.viewer = PdfViewer()
         self.notes = NotesMargin(self.viewer)
+        self.notes.hide_requested.connect(lambda: self.set_notes_visible(False))
+        self.viewer.menu_extensions.append(self._notes_menu)
         self.storage: Storage | None = None  # where the open book's files are
 
         self.title = QLabel()
@@ -65,6 +69,29 @@ class ReaderPane(QWidget):
 
         for widget in (self.viewer, self.viewer.viewport(), self.notes):
             widget.installEventFilter(self)
+        visible = config.settings().value(f"reader/{name}_notes", True, type=bool)
+        self.notes.setVisible(visible)
+
+    # The notes margin can be hidden, for more room for the pages.
+
+    @property
+    def notes_visible(self) -> bool:
+        return not self.notes.isHidden()
+
+    def set_notes_visible(self, visible: bool) -> None:
+        if visible == self.notes_visible:
+            return
+        if not visible:
+            self.notes.save()
+        self.notes.setVisible(visible)
+        config.settings().setValue(f"reader/{self.name}_notes", visible)
+        self.notes_toggled.emit(visible)
+
+    def _notes_menu(self, menu, pos) -> None:
+        if self.notes_visible:
+            menu.addAction("Hide Notes Margin", lambda: self.set_notes_visible(False))
+        else:
+            menu.addAction("Show Notes Margin", lambda: self.set_notes_visible(True))
 
     @property
     def path(self) -> Path | None:

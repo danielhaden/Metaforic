@@ -121,6 +121,12 @@ together to fit stack downward, with a leader line back to their point.
 Clearing a note's text, or **Delete Note** in its context menu, removes it.
 Scrolling over the margin scrolls the pages.
 
+To give the pages more room, right-click the margin (or a note, or the page)
+and choose **Hide Notes Margin**; right-click the page and choose **Show Notes
+Margin** to bring it back, or use **Notes → Show Notes Margin** (Ctrl+Shift+N).
+Each book's reader remembers its own choice, and Add Note brings the margin
+back.
+
 Notes save automatically to one plain text file per book: in a project,
 `notes/<book id>/Notes.txt`, and otherwise
 `~/Library/Application Support/Metaforic/notes/<book file name>.txt`. A

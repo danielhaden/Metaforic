@@ -113,3 +113,38 @@ def test_empty_note_is_dropped_when_left(window):
     assert len(margin.cards) == count + 1
     card.delete_requested.emit()
     assert len(margin.cards) == count
+
+
+def test_notes_margin_hides_and_comes_back(app):
+    from PySide6.QtCore import QPointF
+    if not config.DEFAULT_BOOK.is_file():
+        pytest.skip("default book not in ~/biblio")
+    w = MainWindow()
+    w.resize(1400, 800)
+    w.show()
+    w.open_book(config.DEFAULT_BOOK)
+    pane = w.main
+    assert pane.notes_visible and w.notes_margin_action.isChecked()
+
+    # From the margin's own right-click menu.
+    menu = pane.notes.context_menu(100)
+    assert [a.text() for a in menu.actions()] == ["Add Note Here", "Hide Notes Margin"]
+    menu.actions()[1].trigger()
+    assert not pane.notes_visible and not w.notes_margin_action.isChecked()
+    app.processEvents()
+    assert pane.splitter.sizes()[1] == 0  # the pages have the room
+
+    # Back from the page's right-click menu, or the Notes menu.
+    texts = [a.text() for a in pane.viewer.context_menu(QPointF(50, 50)).actions()]
+    assert "Show Notes Margin" in texts and "Hide Notes Margin" not in texts
+    next(a for a in pane.viewer.context_menu(QPointF(50, 50)).actions()
+         if a.text() == "Show Notes Margin").trigger()
+    assert pane.notes_visible and w.notes_margin_action.isChecked()
+    w.notes_margin_action.trigger()
+    assert not pane.notes_visible
+
+    # Remembered next time, and Add Note brings it back.
+    again = MainWindow()
+    assert not again.main.notes_visible and again.beside.notes_visible
+    w.add_note()
+    assert pane.notes_visible and len(pane.notes.cards) >= 1

@@ -11,7 +11,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QCoreApplication, QPoint, QTimer, Qt, Signal
 from PySide6.QtGui import QCursor, QPainter, QPalette, QPen
-from PySide6.QtWidgets import QTextEdit, QWidget
+from PySide6.QtWidgets import QMenu, QTextEdit, QWidget
 
 from metaforic.notes import Note, format_notes, parse_notes
 from metaforic.pdf_viewer import PdfViewer
@@ -27,6 +27,7 @@ class NoteCard(QTextEdit):
 
     edited = Signal()
     delete_requested = Signal()
+    hide_margin_requested = Signal()
 
     def __init__(self, note: Note, parent: QWidget):
         super().__init__(parent)
@@ -70,10 +71,13 @@ class NoteCard(QTextEdit):
         menu = self.createStandardContextMenu()
         menu.addSeparator()
         menu.addAction("Delete Note", self.delete_requested.emit)
+        menu.addAction("Hide Notes Margin", self.hide_margin_requested.emit)
         menu.exec(event.globalPos())
 
 
 class NotesMargin(QWidget):
+    hide_requested = Signal()
+
     def __init__(self, viewer: PdfViewer, parent=None):
         super().__init__(parent)
         self.viewer = viewer
@@ -147,6 +151,7 @@ class NotesMargin(QWidget):
         card = NoteCard(note, self)
         card.edited.connect(self._on_edited)
         card.delete_requested.connect(lambda: self._remove(card))
+        card.hide_margin_requested.connect(self.hide_requested)
         positions = [c.note.position for c in self.cards]
         self.cards.insert(bisect_right(positions, note.position), card)
         card.show()
@@ -229,6 +234,17 @@ class NotesMargin(QWidget):
     def leaveEvent(self, event) -> None:
         self._hover_y = None
         self.update()
+
+    def context_menu(self, y: int) -> QMenu:
+        """The right-click menu for a point in the margin."""
+        menu = QMenu(self)
+        if self.path is not None:
+            menu.addAction("Add Note Here", lambda: self.add_note_at(y))
+        menu.addAction("Hide Notes Margin", self.hide_requested.emit)
+        return menu
+
+    def contextMenuEvent(self, event) -> None:
+        self.context_menu(event.pos().y()).exec(event.globalPos())
 
     def mouseDoubleClickEvent(self, event) -> None:
         if event.button() == Qt.MouseButton.LeftButton and self.path is not None:
