@@ -16,7 +16,9 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QSpinBox,
     QSplitter,
+    QSizePolicy,
     QStackedWidget,
+    QTabBar,
     QToolBar,
     QToolButton,
     QTreeView,
@@ -28,6 +30,7 @@ from metaforic import config, dictionary
 from metaforic.glossary import Term
 from metaforic.conjugator_panel import ConjugatorPanel
 from metaforic.glossary_panel import GlossaryPanel
+from metaforic.learn_view import LearnView
 from metaforic.library import LibraryPanel
 from metaforic.links import Anchor, Link, Links
 from metaforic.reader import ReaderPane
@@ -78,13 +81,19 @@ class MainWindow(QMainWindow):
         self.splitter.setStretchFactor(1, 1)
         self.splitter.setStretchFactor(2, 1)
 
-        central = QWidget()
-        layout = QHBoxLayout(central)
+        # Two views of the whole window, chosen by the tabs at the top:
+        # Translate (the books, notes, and panels) and Learn (flashcards).
+        translate = QWidget()
+        layout = QHBoxLayout(translate)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         layout.addWidget(self._build_side_strip())
         layout.addWidget(self.splitter)
-        self.setCentralWidget(central)
+        self.learn = LearnView()
+        self.views = QStackedWidget()
+        self.views.addWidget(translate)
+        self.views.addWidget(self.learn)
+        self.setCentralWidget(self.views)
 
         self._build_outline()
         self._build_actions()
@@ -122,6 +131,7 @@ class MainWindow(QMainWindow):
     def _connect(self, pane: ReaderPane) -> None:
         viewer = pane.viewer
         viewer.speaker = self.speaker
+        self.learn.speaker = self.speaker
         viewer.card.can_speak = self.speaker.available()
         viewer.card.speak_tooltip = "Say it (or press P)"
         viewer.card.shown.connect(lambda _: self._update_say_action())
@@ -329,8 +339,59 @@ class MainWindow(QMainWindow):
         self.side_actions[panel].setChecked(True)
         self._show_side(panel)
 
+    def _build_mode_bar(self) -> None:
+        """The Translate and Learn tabs, across the top of the window."""
+        bar = QToolBar("Views", self)
+        bar.setObjectName("views_toolbar")
+        bar.setMovable(False)
+        bar.toggleViewAction().setEnabled(False)  # always there
+        self.addToolBar(bar)
+        self.addToolBarBreak()
+        self.mode_tabs = QTabBar()
+        self.mode_tabs.addTab("Translate")
+        self.mode_tabs.addTab("Learn")
+        self.mode_tabs.setDrawBase(False)
+        self.mode_tabs.setExpanding(False)
+        self.mode_tabs.currentChanged.connect(self._on_mode_changed)
+        left, right = QWidget(), QWidget()
+        for spacer in (left, right):
+            spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        bar.addWidget(left)
+        bar.addWidget(self.mode_tabs)
+        bar.addWidget(right)
+
+    def show_learn(self) -> None:
+        self.mode_tabs.setCurrentIndex(1)
+
+    def show_translate(self) -> None:
+        self.mode_tabs.setCurrentIndex(0)
+
+    def _on_mode_changed(self, index: int) -> None:
+        learning = index == 1
+        if learning:
+            self.glossary.save_notes()  # so the cards have the latest notes
+            self._outline_was_visible = self.outline_dock.isVisible()
+            self.outline_dock.hide()
+            storage = self.active.storage
+            if storage is None:
+                self.learn.load(None, None, "")
+            else:
+                title = (storage.project.title if storage.project is not None
+                         else self.viewer.title())
+                self.learn.load(storage.glossary, storage.learning, title)
+        elif getattr(self, "_outline_was_visible", False):
+            self.outline_dock.show()
+        self.navigation_bar.setVisible(not learning)
+        self.views.setCurrentIndex(index)
+        if learning:
+            self.learn.setFocus()
+        else:
+            self.viewer.setFocus()
+
     def _build_toolbar(self) -> None:
+        self._build_mode_bar()
         bar = QToolBar("Navigation", self)
+        self.navigation_bar = bar
         bar.setObjectName("navigation_toolbar")
         bar.setMovable(False)
         self.addToolBar(bar)
@@ -744,6 +805,7 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage("Dictionary ready", 4000)
 
     def closeEvent(self, event) -> None:
+        self.show_translate()  # so the saved layout is Translate's, toolbar and all
         if self._dictionary_build is not None:
             self._dictionary_build.wait()
         for pane in (self.main, self.beside):

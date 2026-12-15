@@ -65,6 +65,7 @@ Locher-Ernst Übersetzung/
   glossary.md            one glossary for every book in the project
   links.tsv              links between places in its books
   conjugations.md        verb tables, filled in by hand
+  learning.json          how the glossary's flashcards are going
   notes/<book id>/Notes.txt   each book's margin notes
   .metaforic/            recognised text; it can be rebuilt
 ```
@@ -113,6 +114,23 @@ project; a lone book's is in `~/Library/Application Support/Metaforic/glossaries
 Glossaries from before were tab-separated (`.tsv`); they're converted the first
 time they're opened, their English becoming the notes, and the old file is
 left as it was.
+
+### Learn
+
+Tabs at the top of the window switch between **Translate**, the books with
+their notes and panels, and **Learn**, flashcards made from the open book's
+glossary (its project's, for a book in a project). A card shows the German
+term; press Space (or **Show Answer**) to see your notes for it, then → for
+**Got It** or ← for **Missed It**. P says the term aloud, if speech is set up,
+and Esc ends the session early.
+
+Cards move through five boxes. Got It moves a card up a box, and it isn't due
+again until a day (box 2), three days, a week, or two weeks (box 5) have
+passed; Missed It sends it back to box 1, due every time, and brings it round
+once more before the session ends. **Study Due** goes through the cards due
+today, **Study All** through every one. Terms whose notes are still empty are
+left out unless **Only terms with notes** is unticked. A project's record is
+kept in its `learning.json`.
 
 The ☰ menu's **Conjugator** (Ctrl+Shift+K) holds verb tables you fill in
 yourself. Right-click a word on the page and choose **Send … to Conjugator**:
@@ -193,6 +211,7 @@ QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest
 - `metaforic/pdf_viewer.py`: the PDF pane (`QPdfView` subclass)
 - `metaforic/glossary.py`, `glossary_panel.py`: the glossary, its terms and notes
 - `metaforic/conjugation.py`, `conjugator_panel.py`: verb tables filled in by hand
+- `metaforic/learning.py`, `learn_view.py`: flashcards from the glossary, in boxes
 - `metaforic/project.py`: project folders, and where each book's files are kept
 - `metaforic/reader.py`: a reader, one book with its notes margin; the window has two
 - `metaforic/links.py`: links between books, and following one book with another

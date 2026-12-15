@@ -42,6 +42,11 @@ def conjugations_path(book: Path) -> Path:
     return data_dir() / "conjugations" / f"{book.name}.md"
 
 
+def learning_path(book: Path) -> Path:
+    """How the flashcards from a lone book's glossary are going."""
+    return data_dir() / "learning" / f"{book.name}.json"
+
+
 def voices_dir() -> Path:
     """Where Piper voices are expected (they aren't bundled)."""
     return data_dir() / "voices"

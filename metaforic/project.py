@@ -9,6 +9,7 @@ A project is a folder in the library with a `metaforic.json` manifest:
       glossary.md           one glossary for the whole project
       links.tsv             links between points in its books
       conjugations.md       verb tables, filled in by hand
+      learning.json         how the glossary's flashcards are going
       notes/<book id>/      each book's margin notes: one file per set
         Notes.txt           (one set per book for now)
       .metaforic/           recognised text and the like; can be rebuilt
@@ -84,6 +85,10 @@ class Project:
     @property
     def glossary_path(self) -> Path:
         return self.root / "glossary.md"
+
+    @property
+    def learning_path(self) -> Path:
+        return self.root / "learning.json"
 
     @property
     def conjugations_path(self) -> Path:
@@ -194,6 +199,7 @@ class Storage:
     project: Project | None = None
     book_id: str = ""
     conjugations: Path | None = None
+    learning: Path | None = None
 
     @property
     def notes(self) -> Path:
@@ -207,8 +213,9 @@ def storage_for(book: Path) -> Storage:
         # Books outside projects keep the single file they've always had.
         return Storage({DEFAULT_NOTES: config.notes_path(book)}, config.glossary_path(book),
                        config.text_cache_path(book),
-                       conjugations=config.conjugations_path(book))
+                       conjugations=config.conjugations_path(book),
+                       learning=config.learning_path(book))
     book_id = project.book_id(book)
     return Storage(project.notes_sets(book_id), project.glossary_path,
                    project.text_cache_path(book_id), project, book_id,
-                   project.conjugations_path)
+                   project.conjugations_path, project.learning_path)
