@@ -181,3 +181,65 @@ def test_file_menu_chooses_the_library_folder(app, shelf, monkeypatch):
     assert window.side_pane.currentWidget() is window.library
     assert window.library.root == shelf
     assert config.library_root() == shelf
+
+
+def test_sidebar_folds_away_and_comes_back(app):
+    window = MainWindow()
+    window.resize(1400, 800)
+    window.show()
+    wait_for(app, lambda: False, 100)
+    window.glossary_action.trigger()
+    assert window.side_pane.currentWidget() is window.glossary
+    assert window.sidebar_button.text() == "«"
+
+    window.sidebar_button.click()
+    assert window.side_pane.isHidden() and not window.sidebar_action.isChecked()
+    assert window.sidebar_button.text() == "»"
+    assert window.side_group.checkedAction() is None
+
+    window.sidebar_action.trigger()  # back with the panel it had
+    assert not window.side_pane.isHidden()
+    assert window.side_pane.currentWidget() is window.glossary
+    assert window.splitter.sizes()[0] >= 120
+
+    # Dragged shut, it counts as folded away.
+    window.splitter.moveSplitter(0, 1)
+    window._on_splitter_moved()
+    assert window.side_pane.isHidden() and window.sidebar_button.text() == "»"
+    window.sidebar_button.click()
+    assert window.splitter.sizes()[0] >= 120
+
+
+def test_two_selected_books_open_side_by_side(app, shelf):
+    from PySide6.QtCore import QItemSelectionModel
+    panel = LibraryPanel(shelf)
+    panel.resize(300, 400)
+    panel.show()
+    assert wait_for(app, lambda: len(names(panel)) == 3)
+    root = panel.tree.rootIndex()
+    rows = {panel.proxy.index(r, 0, root).data(): panel.proxy.index(r, 0, root)
+            for r in range(panel.proxy.rowCount(root))}
+    selection = panel.tree.selectionModel()
+    for name in ("Whicher (1971)", "Coxeter.pdf"):
+        selection.select(rows[name], QItemSelectionModel.SelectionFlag.Select
+                         | QItemSelectionModel.SelectionFlag.Rows)
+    assert panel.selected_books() == [shelf / "Coxeter.pdf", shelf / "Whicher (1971)"]
+    pairs = []
+    panel.pair_chosen.connect(lambda a, b: pairs.append((a, b)))
+    menu = panel.context_menu(panel.tree.visualRect(rows["Whicher (1971)"]).center())
+    assert menu_texts(menu)[0] == "Open “Coxeter” and “Whicher (1971)” Side by Side"
+    menu.actions()[0].trigger()
+    assert pairs == [(shelf / "Coxeter.pdf", shelf / "Whicher (1971)")]
+
+
+def test_window_opens_a_pair_with_the_first_as_main(app, tmp_path):
+    if not config.DEFAULT_BOOK.is_file():
+        pytest.skip("default book not in ~/biblio")
+    first, second = tmp_path / "Deutsch.pdf", tmp_path / "English.pdf"
+    first.symlink_to(config.DEFAULT_BOOK)
+    second.symlink_to(config.DEFAULT_BOOK)
+    window = MainWindow()
+    window.show()
+    assert window.open_side_by_side(first, second)
+    assert window.main.path == first and window.beside.path == second
+    assert window.beside.isVisible() and window.active is window.main

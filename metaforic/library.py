@@ -7,6 +7,7 @@ from PySide6.QtCore import QDir, QModelIndex, QSortFilterProxyModel, Qt, Signal
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QFileDialog,
     QFileSystemModel,
     QHBoxLayout,
@@ -101,6 +102,7 @@ def unused_name(folder: Path, name: str = NEW_FOLDER) -> str:
 class LibraryPanel(QWidget):
     book_chosen = Signal(Path)
     book_beside = Signal(Path)  # to read alongside the open one
+    pair_chosen = Signal(Path, Path)  # two books to read side by side
     root_changed = Signal(Path)
 
     def __init__(self, root: Path, parent=None):
@@ -123,6 +125,8 @@ class LibraryPanel(QWidget):
         self.tree.setSortingEnabled(True)
         self.tree.sortByColumn(0, Qt.SortOrder.AscendingOrder)
         self.tree.setTextElideMode(Qt.TextElideMode.ElideMiddle)
+        # ⌘- or shift-click a second book to open the two side by side.
+        self.tree.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         # Names are edited only from the context menu, never by a stray click.
         self.tree.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -190,6 +194,10 @@ class LibraryPanel(QWidget):
         menu = QMenu(self)
         if index.isValid() and not self._is_dir(index):
             book = self._path(index)
+            pair = self.selected_books()
+            if len(pair) == 2 and book in pair:
+                menu.addAction(f"Open “{pair[0].stem}” and “{pair[1].stem}” Side by Side",
+                               lambda: self.pair_chosen.emit(*pair))
             menu.addAction("Open", lambda: self.book_chosen.emit(book))
             menu.addAction("Open Beside", lambda: self.book_beside.emit(book))
             menu.addSeparator()
@@ -273,7 +281,18 @@ class LibraryPanel(QWidget):
     def _is_dir(self, index: QModelIndex) -> bool:
         return self.model.isDir(self.proxy.mapToSource(index))
 
+    def selected_books(self) -> list[Path]:
+        """The selected books, top to bottom as the tree shows them."""
+        indexes = [i for i in self.tree.selectionModel().selectedRows() if not self._is_dir(i)]
+        indexes.sort(key=lambda i: self.tree.visualRect(i).top())
+        return [self._path(i) for i in indexes]
+
     def _on_activated(self, index: QModelIndex) -> None:
+        # A click that's adding to the selection only selects.
+        modifiers = QApplication.keyboardModifiers()
+        if modifiers & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier
+                        | Qt.KeyboardModifier.MetaModifier):
+            return
         source = self.proxy.mapToSource(index)
         if self.model.isDir(source):
             return

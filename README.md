@@ -38,6 +38,9 @@ Ding is GPL and isn't bundled. Download `de-en.txt.gz` from
 on the next launch (about a second), or run
 `.venv/bin/python -m metaforic.dictionary build`.
 
+The « button under ☰ folds the sidebar away and » brings it back
+(**View → Show Sidebar**, Ctrl+⌘S); dragging its edge shut folds it too.
+
 On the left, the ☰ menu holds **Library** (Ctrl+Shift+L), a folder tree of the
 PDFs in `~/study`, where project folders will live (it's made on first run if
 missing); click a book to switch to it. **File → Choose Library Folder…** or the
@@ -69,7 +72,9 @@ Locher-Ernst Übersetzung/
 
 To read a book beside another, such as a German original and its English
 translation, right-click the second in the library and choose **Open Beside**
-(or **File → Open Beside…**, Ctrl+Shift+O). Each book has its own notes margin.
+(or **File → Open Beside…**, Ctrl+Shift+O). Or select both in the library
+(⌘-click the second) and right-click one for **Open … Side by Side**: the upper
+one opens as the main book, the lower beside it. Each book has its own notes margin.
 The toolbar, menus, and glossary follow whichever book you last clicked, whose
 name is in bold above it; ✕ closes the book beside.
 

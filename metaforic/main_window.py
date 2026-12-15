@@ -53,6 +53,7 @@ class MainWindow(QMainWindow):
         self.library = LibraryPanel(config.library_root())
         self.library.book_chosen.connect(self.open_book)
         self.library.book_beside.connect(self.open_beside)
+        self.library.pair_chosen.connect(self.open_side_by_side)
         self.library.root_changed.connect(config.remember_library_root)
         self.glossary = GlossaryPanel()
         self.glossary.page_requested.connect(self.go_to_book_page)
@@ -63,9 +64,13 @@ class MainWindow(QMainWindow):
 
         self.splitter = QSplitter(Qt.Orientation.Horizontal)
         self.splitter.setChildrenCollapsible(False)
+        self.splitter.splitterMoved.connect(self._on_splitter_moved)
+        self._last_panel: QWidget | None = None  # the sidebar's panel when last open
         self.splitter.addWidget(self.side_pane)
         self.splitter.addWidget(self.main)
         self.splitter.addWidget(self.beside)
+        # The sidebar can also be dragged shut; the books can't.
+        self.splitter.setCollapsible(0, True)
         self.splitter.setStretchFactor(0, 0)
         self.splitter.setStretchFactor(1, 1)
         self.splitter.setStretchFactor(2, 1)
@@ -190,6 +195,9 @@ class MainWindow(QMainWindow):
             act.setCheckable(True)
             self.side_group.addAction(act)
         self.library_action.setChecked(True)
+        self.sidebar_action = action("Show Sidebar", self.set_sidebar, "Meta+Ctrl+S")
+        self.sidebar_action.setCheckable(True)
+        self.sidebar_action.setChecked(True)
 
         file_menu = self.menuBar().addMenu("&File")
         file_menu.addAction(self.open_action)
@@ -211,6 +219,7 @@ class MainWindow(QMainWindow):
         view_menu.addAction(self.follow_action)
         view_menu.addAction(self.say_action)
         view_menu.addSeparator()
+        view_menu.addAction(self.sidebar_action)
         view_menu.addAction(self.library_action)
         view_menu.addAction(self.glossary_action)
         view_menu.addAction(self.outline_dock.toggleViewAction())
@@ -237,21 +246,64 @@ class MainWindow(QMainWindow):
         button.setStyleSheet("QToolButton { font-size: 18px; padding: 4px 8px; }"
                              "QToolButton::menu-indicator { image: none; }")
 
+        # Below it, a button that folds the sidebar away and back.
+        self.sidebar_button = QToolButton()
+        self.sidebar_button.setAutoRaise(True)
+        self.sidebar_button.setStyleSheet("QToolButton { font-size: 16px; padding: 2px 8px; }")
+        self.sidebar_button.clicked.connect(lambda: self.set_sidebar(not self.side_pane.isVisible()))
+
         strip = QFrame()
         strip.setFrameShape(QFrame.Shape.NoFrame)
         strip.setFixedWidth(40)
         layout = QVBoxLayout(strip)
         layout.setContentsMargins(2, 4, 2, 4)
         layout.addWidget(button, 0, Qt.AlignmentFlag.AlignHCenter)
+        layout.addWidget(self.sidebar_button, 0, Qt.AlignmentFlag.AlignHCenter)
         layout.addStretch(1)
         return strip
 
     def _show_side(self, panel: QWidget) -> None:
         if self.side_actions[panel].isChecked():
+            self._last_panel = panel
             self.side_pane.setCurrentWidget(panel)
-            self.side_pane.show()
+            self._open_sidebar()
         else:
             self.side_pane.hide()
+        self._sync_sidebar_controls()
+
+    def set_sidebar(self, visible: bool) -> None:
+        """Fold the sidebar away, or bring it back with the panel it last showed."""
+        if visible:
+            self.show_panel(self._last_panel or self.library)
+        else:
+            checked = self.side_group.checkedAction()
+            if checked is not None:
+                checked.setChecked(False)
+            self.side_pane.hide()
+            self._sync_sidebar_controls()
+
+    def _open_sidebar(self) -> None:
+        self.side_pane.show()
+        sizes = self.splitter.sizes()
+        if sizes[0] < 120:  # dragged shut, or never sized: give it room again
+            width = 260
+            if self.beside.isVisible():
+                rest = sizes[1] + sizes[2] + sizes[0] - width
+                self.splitter.setSizes([width, rest - rest // 2, rest // 2])
+            else:
+                self.splitter.setSizes([width, sizes[1] + sizes[0] - width, sizes[2]])
+
+    def _on_splitter_moved(self, *_) -> None:
+        if self.side_pane.isVisible() and self.splitter.sizes()[0] == 0:
+            self.set_sidebar(False)  # dragged shut
+
+    def _sync_sidebar_controls(self) -> None:
+        shown = not self.side_pane.isHidden()
+        self.sidebar_action.blockSignals(True)
+        self.sidebar_action.setChecked(shown)
+        self.sidebar_action.blockSignals(False)
+        self.sidebar_button.setText("«" if shown else "»")
+        self.sidebar_button.setToolTip("Hide the sidebar" if shown else "Show the sidebar")
 
     def choose_library_folder(self) -> None:
         self.show_panel(self.library)
@@ -332,6 +384,13 @@ class MainWindow(QMainWindow):
         if not self.beside.isVisible():
             self._show_beside()
         return self.open_book(path, self.beside)
+
+    def open_side_by_side(self, first: Path, second: Path) -> bool:
+        """Open two books together: the first as the main one, the second beside."""
+        if not self.open_book(first, self.main) or not self.open_beside(second):
+            return False
+        self.set_active(self.main)
+        return True
 
     def close_beside(self) -> None:
         if not self.beside.isVisible():
@@ -564,8 +623,7 @@ class MainWindow(QMainWindow):
         if shown in panels:
             self.show_panel(panels[shown])
         else:
-            self.library_action.setChecked(False)
-            self.side_pane.hide()
+            self.set_sidebar(False)
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
