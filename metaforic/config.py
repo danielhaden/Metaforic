@@ -49,7 +49,7 @@ def speech_cache_dir() -> Path:
 
 
 def glossary_path(book: Path) -> Path:
-    return data_dir() / "glossaries" / f"{book.name}.tsv"
+    return data_dir() / "glossaries" / f"{book.name}.md"
 
 
 def text_cache_path(book: Path) -> Path:

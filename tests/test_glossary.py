@@ -5,42 +5,87 @@ from PySide6.QtCore import QPointF, Qt
 
 from metaforic import config
 from metaforic.dictionary import Dictionary, build
-from metaforic.glossary import ENGLISH, GERMAN, GlossaryModel, Term, format_glossary, parse_glossary
+from metaforic.glossary import (
+    GERMAN,
+    SEARCH_ROLE,
+    GlossaryModel,
+    Term,
+    format_glossary,
+    parse_glossary,
+)
+from metaforic.glossary_panel import GlossaryPanel
 from metaforic.main_window import MainWindow
 from metaforic.ocr import Word
 
 
-def test_file_round_trips_and_flattens_tabs():
-    terms = [Term("Leib", "body", 20, "pg"), Term("gegenseitig", "mutual\tor\nreciprocal"),
-             Term("Ebene")]
+def test_glossary_is_markdown_with_a_heading_per_term():
+    terms = [Term("Leib", "the living body\n\n- *Körper*: the physical body", 20, "pg"),
+             Term("Ebene"), Term("es handelt sich um", "it is a matter of", 4)]
     text = format_glossary(terms)
-    assert text.splitlines()[0] == "German\tEnglish\tPage\tBook"
-    assert text.splitlines()[1] == "Leib\tbody\t21\tpg"
-    assert parse_glossary(text) == [
-        Term("Leib", "body", 20, "pg"), Term("gegenseitig", "mutual or reciprocal"),
-        Term("Ebene", "", None),
-    ]
+    assert text == (
+        "# Glossary\n\n"
+        "## Leib\n<!-- from pg, p. 21 -->\n\nthe living body\n\n- *Körper*: the physical body\n\n"
+        "## Ebene\n\n"
+        "## es handelt sich um\n<!-- from p. 5 -->\n\nit is a matter of\n"
+    )
+    assert parse_glossary(text) == terms
 
 
-def test_older_glossaries_without_a_book_column_still_read():
-    assert parse_glossary("German\tEnglish\tPage\nLeib\tbody\t21\n") == [Term("Leib", "body", 20)]
+def test_headings_in_notes_cant_break_the_file():
+    text = format_glossary([Term("Leib", "## Usage\nin Steiner\n# Aside")])
+    assert parse_glossary(text) == [Term("Leib", "### Usage\nin Steiner\n### Aside")]
+
+
+def test_older_tab_separated_glossaries_are_converted(tmp_path):
+    old = tmp_path / "glossary.tsv"
+    old.write_text("German\tEnglish\tPage\tBook\njedem\t\t17\tga10\n"
+                   "Erkenntnisse\tintelligence (of sth.)\t17\tga10\n", encoding="utf-8")
+    model = GlossaryModel()
+    model.load(tmp_path / "glossary.md")
+    assert model.terms == [Term("jedem", "", 16, "ga10"),
+                           Term("Erkenntnisse", "intelligence (of sth.)", 16, "ga10")]
+    assert (tmp_path / "glossary.md").is_file() and old.is_file()  # the old one is kept
+    assert parse_glossary((tmp_path / "glossary.md").read_text(encoding="utf-8")) == model.terms
 
 
 def test_model_saves_each_edit_and_skips_duplicates(app, tmp_path):
-    path = tmp_path / "book.tsv"
+    path = tmp_path / "book.md"
     model = GlossaryModel()
     model.load(path)
-    row, new = model.add(Term("Leib", "body", 20))
-    assert new and path.read_text(encoding="utf-8").endswith("Leib\tbody\t21\t\n")
-    assert model.add(Term("leib", "corpse")) == (row, False)
+    row, new = model.add(Term("Leib", page=20))
+    assert new and "## Leib" in path.read_text(encoding="utf-8")
+    assert model.add(Term("leib")) == (row, False)
+    assert model.columnCount() == 1
 
-    model.setData(model.index(row, ENGLISH), "living body")
+    model.set_notes(row, "body")
     model.setData(model.index(row, GERMAN), "Leib  (m)")
-    assert parse_glossary(path.read_text(encoding="utf-8")) == [Term("Leib (m)", "living body", 20)]
-    assert model.flags(model.index(row, 2)) & Qt.ItemFlag.ItemIsEditable == Qt.ItemFlag.NoItemFlags
+    assert parse_glossary(path.read_text(encoding="utf-8")) == [Term("Leib (m)", "body", 20)]
+    assert model.index(row, GERMAN).data(SEARCH_ROLE) == "Leib (m)\nbody"
 
     model.remove_rows([row])
     assert parse_glossary(path.read_text(encoding="utf-8")) == []
+
+
+def test_panel_lists_terms_and_edits_the_selected_ones_notes(app, tmp_path):
+    panel = GlossaryPanel()
+    panel.show()
+    panel.load(tmp_path / "g.md", "Book")
+    panel.add_term(Term("Leib", page=3))
+    panel.add_term(Term("Ebene"))
+    assert [panel.proxy.index(r, 0).data() for r in range(panel.proxy.rowCount())] == \
+        ["Ebene", "Leib"]  # alphabetical
+    assert panel.notes_label.text() == "Notes on Ebene" and panel.notes.isEnabled()
+
+    panel.notes.setPlainText("plane\n\n*in geometry*")
+    panel.select_row(panel.model.find("Leib"))  # moving on saves the notes
+    assert parse_glossary((tmp_path / "g.md").read_text(encoding="utf-8"))[1].notes == \
+        "plane\n\n*in geometry*"
+    assert panel.notes.toPlainText() == ""
+
+    panel.notes.setPlainText("body")
+    panel.save_notes()
+    panel.filter.setText("geometry")  # searches the notes too
+    assert [panel.proxy.index(r, 0).data() for r in range(panel.proxy.rowCount())] == ["Ebene"]
 
 
 DING = """\
@@ -93,9 +138,10 @@ def test_right_click_offers_the_word_and_adds_it(window):
 
     menu.actions()[0].trigger()
     assert window.side_pane.currentWidget() is window.glossary
-    assert window.glossary.model.terms == [Term("Leib", "body", 20)]
+    assert window.glossary.model.terms == [Term("Leib", "", 20)]  # notes are yours to write
     saved = config.glossary_path(config.DEFAULT_BOOK).read_text(encoding="utf-8")
-    assert "Leib\tbody\t21" in saved
+    assert "## Leib\n<!-- from p. 21 -->" in saved
+    assert window.glossary.notes_label.text() == "Notes on Leib"
 
     window.add_to_glossary(Term("Leib", "other", 3))  # already there
     assert len(window.glossary.model.terms) == 1
@@ -109,11 +155,12 @@ def test_selected_phrase_can_be_added(window):
     assert "Add “einem Leibe” to Glossary" in texts
 
 
-def test_glossary_is_per_book_and_page_cells_jump(window, tmp_path):
-    window.add_to_glossary(Term("Leib", "body", 40))
+def test_glossary_is_per_book_and_remembers_where_terms_were_found(window, tmp_path):
+    window.add_to_glossary(Term("Leib", page=40))
     panel = window.glossary
-    index = panel.proxy.mapFromSource(panel.model.index(0, 2))
-    panel.table.doubleClicked.emit(index)
+    menu = panel.context_menu(panel.proxy.index(0, 0))
+    assert menu.actions()[0].text() == "Go to Where It Was Found (p. 41)"
+    menu.actions()[0].trigger()
     assert window.viewer.current_page == 40
 
     other = tmp_path / "other.pdf"

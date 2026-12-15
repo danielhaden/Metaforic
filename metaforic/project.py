@@ -6,7 +6,7 @@ A project is a folder in the library with a `metaforic.json` manifest:
     Locher-Ernst/
       metaforic.json        the books, each with an id that never changes
       Projektive Geometrie.pdf
-      glossary.tsv          one glossary for the whole project
+      glossary.md           one glossary for the whole project
       links.tsv             links between points in its books
       notes/<book id>/      each book's margin notes: one file per set
         Notes.txt           (one set per book for now)
@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from metaforic import config
-from metaforic.glossary import format_glossary, parse_glossary
+from metaforic.glossary import format_glossary, read_glossary
 
 MANIFEST = "metaforic.json"
 # A book's margin notes come in named sets, one file each. Only this one is
@@ -81,7 +81,7 @@ class Project:
 
     @property
     def glossary_path(self) -> Path:
-        return self.root / "glossary.tsv"
+        return self.root / "glossary.md"
 
     @property
     def links_path(self) -> Path:
@@ -143,18 +143,19 @@ class Project:
             if old.is_file() and not new.exists():
                 new.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(old, new)
-        old_glossary = config.glossary_path(source)
-        if old_glossary.is_file():
-            self.merge_glossary(old_glossary, book_id)
+        self.merge_glossary(config.glossary_path(source), book_id)
         return destination
 
     def merge_glossary(self, source: Path, book_id: str = "") -> int:
         """Add another glossary's terms that this one lacks; how many were added."""
+        incoming = read_glossary(source)
+        if not incoming:
+            return 0
         path = self.glossary_path
-        terms = parse_glossary(path.read_text(encoding="utf-8")) if path.is_file() else []
+        terms = read_glossary(path)
         known = {t.german.casefold() for t in terms}
         added = 0
-        for term in parse_glossary(source.read_text(encoding="utf-8")):
+        for term in incoming:
             if term.german.casefold() in known:
                 continue
             term.book = term.book or book_id

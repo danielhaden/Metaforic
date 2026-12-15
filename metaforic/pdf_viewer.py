@@ -413,13 +413,13 @@ class PdfViewer(QPdfView):
         self._press = None
 
     def glossary_term(self, page: int, index: int) -> Term:
-        """A glossary entry for a word on the page: its dictionary form and
-        first English sense when the dictionary knows it."""
+        """A glossary entry for a word on the page, in its dictionary form when
+        the dictionary knows it. Its notes are the reader's to write."""
         text = self.lookup_word(page, index)
         if self.dictionary is None:
-            return Term(clean_word(text), "", page)
-        german, english = self.dictionary.headword(text)
-        return Term(german, english, page)
+            return Term(clean_word(text), page=page)
+        german, _ = self.dictionary.headword(text)
+        return Term(german, page=page)
 
     def contextMenuEvent(self, event) -> None:
         self._end_hover()
@@ -436,7 +436,7 @@ class PdfViewer(QPdfView):
         runs = self.selection()
         phrase = self.selected_text()
         if runs and 1 < len(phrase.split()) <= GLOSSARY_PHRASE_WORDS:
-            term = Term(" ".join(phrase.split()), "", runs[0][0])
+            term = Term(" ".join(phrase.split()), page=runs[0][0])
             menu.addAction(f"Add “{term.german}” to Glossary",
                            lambda: self.glossary_requested.emit(term))
         for extend in self.menu_extensions:

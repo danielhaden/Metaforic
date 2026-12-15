@@ -50,7 +50,7 @@ def test_adding_a_book_copies_it_with_its_notes_and_glossary(tmp_path, book):
     assert storage.project.root == project.root and storage.book_id == "raumesgeometrie"
     assert storage.notes == project.root / "notes" / "raumesgeometrie" / "Notes.txt"
     assert "Ein Punkt." in storage.notes.read_text(encoding="utf-8")
-    assert storage.glossary == project.root / "glossary.tsv"
+    assert storage.glossary == project.root / "glossary.md"
     # Both copies brought the same term; the project keeps it once.
     assert parse_glossary(storage.glossary.read_text(encoding="utf-8")) == [
         Term("Leib", "body", 2, "raumesgeometrie")
@@ -112,15 +112,15 @@ def test_project_glossary_spans_books_and_jumps_between_them(app, tmp_path):
     window = MainWindow()
     window.show()
     window.open_book(first)
-    window.add_to_glossary(Term("Leib", "body", 20))
+    window.add_to_glossary(Term("Leib", page=20))
     window.open_book(second)
-    window.add_to_glossary(Term("Ebene", "plane", 5))
+    window.add_to_glossary(Term("Ebene", page=5))
     panel = window.glossary
     assert [(t.german, t.book) for t in panel.model.terms] == [("Leib", "erste"), ("Ebene", "zweite")]
-    assert not panel.table.isColumnHidden(3)
-    assert panel.model.index(0, 3).data() == "Erste"
-
-    panel.page_requested.emit("erste", 20)
+    leib = panel.proxy.mapFromSource(panel.model.index(0, 0))
+    menu = panel.context_menu(leib)
+    assert menu.actions()[0].text() == "Go to Where It Was Found (p. 21 of Erste)"
+    menu.actions()[0].trigger()
     assert window.viewer.path == first and window.viewer.current_page == 20
 
 
