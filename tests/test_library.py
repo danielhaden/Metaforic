@@ -99,6 +99,10 @@ def menu_texts(menu):
     return [a.text() for a in menu.actions()]
 
 
+def menu_action(menu, text):
+    return next(a for a in menu.actions() if a.text() == text)
+
+
 def test_unused_name_counts_up(tmp_path):
     assert unused_name(tmp_path) == "New Folder"
     (tmp_path / "New Folder").mkdir()
@@ -118,7 +122,7 @@ def test_new_folder_goes_where_right_clicked(app, shelf):
     # On empty space: at the top of the library.
     blank = panel.tree.viewport().rect().bottomLeft()
     blank.setY(blank.y() - 2)
-    assert menu_texts(panel.context_menu(blank)) == ["New Folder"]
+    assert menu_texts(panel.context_menu(blank)) == ["New Folder", "New Project"]
     panel.context_menu(blank).actions()[0].trigger()
     assert (shelf / "New Folder").is_dir()
     assert panel.tree.state() == QAbstractItemView.State.EditingState
@@ -127,11 +131,11 @@ def test_new_folder_goes_where_right_clicked(app, shelf):
     # On a folder: inside it. On a book: beside it.
     panel.tree.closePersistentEditor(panel.tree.currentIndex())
     pos = panel.tree.visualRect(rows["Geometry"]).center()
-    assert menu_texts(panel.context_menu(pos)) == ["New Folder", "Rename Folder"]
+    assert menu_texts(panel.context_menu(pos)) == ["New Folder", "New Project", "Rename Folder"]
     panel.context_menu(pos).actions()[0].trigger()
     assert (shelf / "Geometry" / "New Folder").is_dir()
     pos = panel.tree.visualRect(rows["Coxeter.pdf"]).center()
-    assert menu_texts(panel.context_menu(pos)) == ["New Folder"]
+    assert menu_texts(panel.context_menu(pos)) == ["New Folder", "New Project"]
     panel.context_menu(pos).actions()[0].trigger()
     assert (shelf / "New Folder 2").is_dir()
 
@@ -157,7 +161,7 @@ def test_folder_holding_the_open_book_keeps_its_name(app, shelf):
     geometry = next(panel.proxy.index(r, 0, root) for r in range(panel.proxy.rowCount(root))
                     if panel.proxy.index(r, 0, root).data() == "Geometry")
     menu = panel.context_menu(panel.tree.visualRect(geometry).center())
-    assert not menu.actions()[1].isEnabled()
+    assert not menu_action(menu, "Rename Folder").isEnabled()
 
 
 def test_library_defaults_to_study_folder():

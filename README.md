@@ -39,16 +39,40 @@ missing); click a book to switch to it. **File → Choose Library Folder…** or
 glossary are kept under their file names, and the folder holding the open book
 keeps its name while it's open.
 
-The ☰ menu's **Glossary** (Ctrl+Shift+G) is the open book's own table of German
-terms and English renderings. Double-click a cell to edit either side, **+**
+### Projects
+
+A translation project is a folder in the library that holds its books and
+everything made from them. Right-click in the tree and choose **New Project**,
+name it, then right-click it and choose **Add Book to “…”** to copy a PDF in
+(the original stays where it was). Projects show in bold.
+
+```
+Locher-Ernst Übersetzung/
+  metaforic.json         the project's books, each with a fixed id
+  Projektive Geometrie.pdf
+  glossary.tsv           one glossary for every book in the project
+  notes/<book id>.txt    each book's margin notes
+  .metaforic/            recognised text; it can be rebuilt
+```
+
+A book added to a project brings its existing notes, recognised text, and
+glossary terms with it. A PDF put into a project folder by hand joins the
+project the first time it's opened. Books outside any project keep their files
+in `~/Library/Application Support/Metaforic/` as before.
+
+The ☰ menu's **Glossary** (Ctrl+Shift+G) is a table of German terms and English
+renderings: the project's, shared by all its books, or for a book outside a
+project, that book's own. Double-click a cell to edit either side, **+**
 adds a row, **−** or Delete removes the selected ones, the filter searches
-both columns, and double-clicking a page number turns to that page.
+both columns, and double-clicking a page number turns to that page, opening
+the term's book first if it's another one in the project.
 Right-click a word on the page and choose **Add … to Glossary** to add it in
 its dictionary form with Ding's first sense as a starting translation
 ("Leibe" → Leib, body); with a short phrase selected, the phrase is offered
-too. Each glossary is a tab-separated file in
-`~/Library/Application Support/Metaforic/glossaries/`, so it opens in a
-spreadsheet as well.
+too. A glossary is a tab-separated file (German, English, Page, Book): a
+project's is its `glossary.tsv`, which can be copied into another project, and
+a lone book's is in `~/Library/Application Support/Metaforic/glossaries/`.
+Either opens in a spreadsheet as well.
 
 To the right of the PDF is a notes margin. Each note is pinned to a point on
 a page and moves with it as you scroll, like a comment in the margin of a
@@ -96,7 +120,8 @@ QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest
 - `metaforic/app.py`: entry point
 - `metaforic/main_window.py`: window, menus, toolbar, contents sidebar
 - `metaforic/pdf_viewer.py`: the PDF pane (`QPdfView` subclass)
-- `metaforic/glossary.py`, `glossary_panel.py`: the per-book glossary and its table
+- `metaforic/glossary.py`, `glossary_panel.py`: the glossary and its table
+- `metaforic/project.py`: project folders, and where each book's files are kept
 - `metaforic/library.py`: the library folder tree
 - `metaforic/ocr.py`: German text recognition with Apple Vision
 - `metaforic/text_layer.py`: background reading, caching, and reflowing copied text

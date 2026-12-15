@@ -30,6 +30,7 @@ from metaforic.glossary_panel import GlossaryPanel
 from metaforic.library import LibraryPanel
 from metaforic.margin import NotesMargin
 from metaforic.pdf_viewer import PdfViewer
+from metaforic.project import Storage, storage_for
 
 
 class MainWindow(QMainWindow):
@@ -39,12 +40,13 @@ class MainWindow(QMainWindow):
         self.resize(1500, 900)
 
         self.viewer = PdfViewer()
+        self.storage: Storage | None = None  # where the open book's files are
         self.notes = NotesMargin(self.viewer)
         self.library = LibraryPanel(config.library_root())
         self.library.book_chosen.connect(self.open_book)
         self.library.root_changed.connect(config.remember_library_root)
         self.glossary = GlossaryPanel()
-        self.glossary.page_requested.connect(self.viewer.go_to)
+        self.glossary.page_requested.connect(self.go_to_book_page)
         self.viewer.glossary_requested.connect(self.add_to_glossary)
         # The ☰ menu's panels share the left pane, one at a time.
         self.side_pane = QStackedWidget()
@@ -238,24 +240,40 @@ class MainWindow(QMainWindow):
 
     def open_book(self, path: Path) -> bool:
         self._save_position()
-        error = self.viewer.load(path, config.text_cache_path(path))
+        storage = storage_for(path)
+        error = self.viewer.load(path, storage.text_cache)
         if error:
             QMessageBox.warning(self, "Could not open book", f"{path.name}\n\n{error}")
             return False
 
+        self.storage = storage
         config.remember_book(path)
         self.setWindowTitle(f"{self.viewer.title()} — {config.APPLICATION}")
         self.page_box.setMaximum(self.viewer.page_count)
         self.page_count_label.setText(f" of {self.viewer.page_count} ")
         self.outline.expandToDepth(0)
         self.outline_dock.setVisible(self.outline_model.rowCount() > 0)
-        self.notes.load(config.notes_path(path))
+        self.notes.load(storage.notes)
         self.library.show_book(path)
-        self.glossary.load(config.glossary_path(path), self.viewer.title())
+        if storage.project is not None:
+            self.glossary.load(storage.glossary, storage.project.title,
+                               storage.project.book_names())
+        else:
+            self.glossary.load(storage.glossary, self.viewer.title())
         self.add_note_action.setEnabled(True)
         self.viewer.go_to(config.last_page(path))
         self._on_page_changed(self.viewer.current_page)
         return True
+
+    def go_to_book_page(self, book_id: str, page: int) -> None:
+        """Turn to a page, in another of the project's books if need be."""
+        if book_id and self.storage is not None and self.storage.project is not None \
+                and book_id != self.storage.book_id:
+            path = self.storage.project.book_path(book_id)
+            if path is None or not path.is_file() or not self.open_book(path):
+                self.statusBar().showMessage("That book isn't in this project", 4000)
+                return
+        self.viewer.go_to(page)
 
     # Slots
 
@@ -318,6 +336,8 @@ class MainWindow(QMainWindow):
     # Glossary
 
     def add_to_glossary(self, term: Term) -> None:
+        if self.storage is not None:
+            term.book = self.storage.book_id
         self.show_panel(self.glossary)
         if self.glossary.add_term(term):
             self.statusBar().showMessage(f"Added “{term.german}” to the glossary", 4000)

@@ -1,7 +1,10 @@
 """A glossary per book: German terms with the English the reader settled on.
 
-Each book's glossary is a tab-separated text file (German, English, page),
-so it can be opened in a spreadsheet or an editor as well as in the app.
+A glossary is a tab-separated text file (German, English, page, book), so
+it can be opened in a spreadsheet or an editor as well as in the app, or
+copied from one project to another. A project has one for all its books,
+each term noting the book it came from; a book outside a project has its own,
+whose Book column stays empty.
 """
 
 from dataclasses import dataclass
@@ -9,9 +12,9 @@ from pathlib import Path
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt, Signal
 
-HEADER = "German\tEnglish\tPage"
-COLUMNS = ("German", "English", "Page")
-GERMAN, ENGLISH, PAGE = range(3)
+HEADER = "German\tEnglish\tPage\tBook"
+COLUMNS = ("German", "English", "Page", "Book")
+GERMAN, ENGLISH, PAGE, BOOK = range(4)
 
 
 @dataclass
@@ -19,6 +22,7 @@ class Term:
     german: str
     english: str = ""
     page: int | None = None  # 0-based page it was taken from, if any
+    book: str = ""  # the id of the project book it was taken from, if any
 
 
 def _field(text: str) -> str:
@@ -29,11 +33,12 @@ def _field(text: str) -> str:
 def parse_glossary(text: str) -> list[Term]:
     terms = []
     for line in text.splitlines():
-        if not line.strip() or line == HEADER:
+        # Older glossaries have no Book column; they read the same.
+        if not line.strip() or line.split("\t")[:3] == list(COLUMNS[:3]):
             continue
-        german, english, page = (line.split("\t") + ["", ""])[:3]
+        german, english, page, book = (line.split("\t") + ["", "", ""])[:4]
         page_number = int(page) - 1 if page.strip().isdigit() else None
-        terms.append(Term(german.strip(), english.strip(), page_number))
+        terms.append(Term(german.strip(), english.strip(), page_number, book.strip()))
     return terms
 
 
@@ -41,12 +46,13 @@ def format_glossary(terms: list[Term]) -> str:
     lines = [HEADER]
     for term in terms:
         page = str(term.page + 1) if term.page is not None else ""
-        lines.append(f"{_field(term.german)}\t{_field(term.english)}\t{page}")
+        lines.append(f"{_field(term.german)}\t{_field(term.english)}\t{page}"
+                     f"\t{_field(term.book)}")
     return "\n".join(lines) + "\n"
 
 
 class GlossaryModel(QAbstractTableModel):
-    """The open book's terms; every edit is saved straight away."""
+    """The open book's or project's terms; every edit is saved straight away."""
 
     saved = Signal()
 
@@ -54,10 +60,12 @@ class GlossaryModel(QAbstractTableModel):
         super().__init__(parent)
         self.path: Path | None = None
         self.terms: list[Term] = []
+        self.book_names: dict[str, str] = {}  # book id → the name shown
 
-    def load(self, path: Path) -> None:
+    def load(self, path: Path, book_names: dict[str, str] | None = None) -> None:
         self.beginResetModel()
         self.path = path
+        self.book_names = book_names or {}
         text = path.read_text(encoding="utf-8") if path.is_file() else ""
         self.terms = parse_glossary(text)
         self.endResetModel()
@@ -114,11 +122,15 @@ class GlossaryModel(QAbstractTableModel):
                 return term.german
             if column == ENGLISH:
                 return term.english
+            if column == BOOK:
+                return self.book_names.get(term.book, term.book)
             if role == Qt.ItemDataRole.EditRole:  # sorts pages as numbers
                 return term.page if term.page is not None else -1
             return str(term.page + 1) if term.page is not None else ""
         if role == Qt.ItemDataRole.ToolTipRole and column == PAGE and term.page is not None:
             return "Double-click to go to this page"
+        if role == Qt.ItemDataRole.ToolTipRole and column == BOOK and term.book:
+            return self.book_names.get(term.book, term.book)
         return None
 
     def setData(self, index: QModelIndex, value, role=Qt.ItemDataRole.EditRole) -> bool:

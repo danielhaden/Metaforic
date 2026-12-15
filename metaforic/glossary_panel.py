@@ -11,19 +11,20 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMenu,
+    QSizePolicy,
     QTableView,
     QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
-from metaforic.glossary import ENGLISH, GERMAN, PAGE, GlossaryModel, Term
+from metaforic.glossary import BOOK, ENGLISH, GERMAN, PAGE, GlossaryModel, Term
 
 FONT_SCALE = 0.85  # matches the library tree
 
 
 class GlossaryPanel(QWidget):
-    page_requested = Signal(int)
+    page_requested = Signal(str, int)  # book id ("" for the open book), page
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -37,6 +38,8 @@ class GlossaryPanel(QWidget):
 
         self.title = QLabel("Glossary")
         self.title.setStyleSheet("font-weight: bold;")
+        # Long project names clip rather than widening the pane.
+        self.title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         add = QToolButton()
         add.setText("+")
         add.setToolTip("Add a term")
@@ -70,7 +73,9 @@ class GlossaryPanel(QWidget):
         header.setSectionResizeMode(GERMAN, QHeaderView.ResizeMode.Interactive)
         header.setSectionResizeMode(ENGLISH, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(PAGE, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(BOOK, QHeaderView.ResizeMode.Interactive)
         header.resizeSection(GERMAN, 120)
+        header.resizeSection(BOOK, 70)  # long titles elide; the tooltip has them
         font = self.table.font()
         font.setPointSizeF(font.pointSizeF() * FONT_SCALE)
         self.table.setFont(font)
@@ -92,9 +97,12 @@ class GlossaryPanel(QWidget):
         layout.addWidget(self.table)
         self.setEnabled(False)
 
-    def load(self, path: Path, book_title: str) -> None:
-        self.model.load(path)
-        self.title.setToolTip(f"Terms for {book_title}")
+    def load(self, path: Path, title: str, book_names: dict[str, str] | None = None) -> None:
+        """Show a glossary: a project's, with its books' names, or one book's."""
+        self.model.load(path, book_names)
+        self.title.setText(f"Glossary — {title}" if book_names is not None else "Glossary")
+        self.title.setToolTip(f"Terms for {title}\n{path}")
+        self.table.setColumnHidden(BOOK, book_names is None)
         self.setEnabled(True)
 
     def add_term(self, term: Term) -> bool:
@@ -133,7 +141,7 @@ class GlossaryPanel(QWidget):
         if index.column() == PAGE:
             term = self.model.terms[self.proxy.mapToSource(index).row()]
             if term.page is not None:
-                self.page_requested.emit(term.page)
+                self.page_requested.emit(term.book, term.page)
 
     def _context_menu(self, pos) -> None:
         if not self.table.indexAt(pos).isValid():

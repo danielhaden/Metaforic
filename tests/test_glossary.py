@@ -11,13 +11,19 @@ from metaforic.ocr import Word
 
 
 def test_file_round_trips_and_flattens_tabs():
-    terms = [Term("Leib", "body", 20), Term("gegenseitig", "mutual\tor\nreciprocal"), Term("Ebene")]
+    terms = [Term("Leib", "body", 20, "pg"), Term("gegenseitig", "mutual\tor\nreciprocal"),
+             Term("Ebene")]
     text = format_glossary(terms)
-    assert text.splitlines()[0] == "German\tEnglish\tPage"
-    assert text.splitlines()[1] == "Leib\tbody\t21"
+    assert text.splitlines()[0] == "German\tEnglish\tPage\tBook"
+    assert text.splitlines()[1] == "Leib\tbody\t21\tpg"
     assert parse_glossary(text) == [
-        Term("Leib", "body", 20), Term("gegenseitig", "mutual or reciprocal"), Term("Ebene", "", None)
+        Term("Leib", "body", 20, "pg"), Term("gegenseitig", "mutual or reciprocal"),
+        Term("Ebene", "", None),
     ]
+
+
+def test_older_glossaries_without_a_book_column_still_read():
+    assert parse_glossary("German\tEnglish\tPage\nLeib\tbody\t21\n") == [Term("Leib", "body", 20)]
 
 
 def test_model_saves_each_edit_and_skips_duplicates(app, tmp_path):
@@ -25,7 +31,7 @@ def test_model_saves_each_edit_and_skips_duplicates(app, tmp_path):
     model = GlossaryModel()
     model.load(path)
     row, new = model.add(Term("Leib", "body", 20))
-    assert new and path.read_text(encoding="utf-8").endswith("Leib\tbody\t21\n")
+    assert new and path.read_text(encoding="utf-8").endswith("Leib\tbody\t21\t\n")
     assert model.add(Term("leib", "corpse")) == (row, False)
 
     model.setData(model.index(row, ENGLISH), "living body")

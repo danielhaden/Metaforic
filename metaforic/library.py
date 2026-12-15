@@ -1,8 +1,10 @@
-"""The library panel: a folder tree of PDFs for switching between books."""
+"""The library panel: a folder tree of PDFs and translation projects, for
+switching between books."""
 
 from pathlib import Path
 
 from PySide6.QtCore import QDir, QModelIndex, QSortFilterProxyModel, Qt, Signal
+from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QFileDialog,
@@ -10,11 +12,15 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMenu,
+    QMessageBox,
     QToolButton,
     QTreeView,
     QVBoxLayout,
     QWidget,
 )
+
+from metaforic import config
+from metaforic.project import NEW_PROJECT, Project, is_project, project_for
 
 TREE_FONT_SCALE = 0.85  # a touch smaller than the system font, to fit long titles
 NEW_FOLDER = "New Folder"
@@ -34,21 +40,45 @@ def is_pdf(path: Path) -> bool:
 
 
 class PdfFilter(QSortFilterProxyModel):
-    """Folders and PDFs only."""
+    """Folders and PDFs only, with projects in bold."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self._checked: dict[str, bool] = {}
+        self._projects: dict[str, bool] = {}
+
+    def is_project(self, path: str) -> bool:
+        if path not in self._projects:
+            self._projects[path] = is_project(Path(path))
+        return self._projects[path]
+
+    def forget(self, path: Path) -> None:
+        """Look again at whether a folder is a project."""
+        self._projects.pop(str(path), None)
 
     def filterAcceptsRow(self, row: int, parent: QModelIndex) -> bool:
         model: QFileSystemModel = self.sourceModel()
         index = model.index(row, 0, parent)
         if model.isDir(index):
-            return True
+            # A project's notes folder is the app's business, not a shelf.
+            return not (model.fileName(index) == "notes"
+                        and self.is_project(model.filePath(parent)))
         path = model.filePath(index)
         if path not in self._checked:
             self._checked[path] = is_pdf(Path(path))
         return self._checked[path]
+
+    def data(self, index: QModelIndex, role=Qt.ItemDataRole.DisplayRole):
+        if role in (Qt.ItemDataRole.FontRole, Qt.ItemDataRole.ToolTipRole):
+            source = self.mapToSource(index)
+            model = self.sourceModel()
+            if model.isDir(source) and self.is_project(model.filePath(source)):
+                if role == Qt.ItemDataRole.ToolTipRole:
+                    return "Translation project"
+                font = QFont(model.data(source, Qt.ItemDataRole.FontRole) or QFont())
+                font.setBold(True)
+                return font
+        return super().data(index, role)
 
     def flags(self, index: QModelIndex):
         # Folders can be renamed in place; books can't, since their notes,
@@ -157,7 +187,14 @@ class LibraryPanel(QWidget):
         """The tree's right-click menu for the item at pos (viewport coordinates)."""
         index = self.tree.indexAt(pos)
         menu = QMenu(self)
-        menu.addAction("New Folder", lambda: self.new_folder(self._folder_for(index)))
+        where = self._folder_for(index)
+        menu.addAction("New Folder", lambda: self.new_folder(where))
+        project = project_for(where / "_") if self.root is not None else None
+        if project is None:
+            menu.addAction("New Project", lambda: self.new_project(where))
+        else:
+            menu.addAction(f"Add Book to “{project.title}”…",
+                           lambda: self.add_book(project))
         if index.isValid() and self._is_dir(index):
             folder = self._path(index)
             rename = menu.addAction("Rename Folder", lambda: self.tree.edit(index))
@@ -166,18 +203,55 @@ class LibraryPanel(QWidget):
                 rename.setToolTip("Holds the open book")
         return menu
 
-    def new_folder(self, parent: Path) -> Path | None:
-        """Make a folder in parent and start editing its name."""
+    def new_project(self, parent: Path) -> Path | None:
+        """Make a project folder in parent and start editing its name."""
+        return self.new_folder(parent, NEW_PROJECT, make=Project.create)
+
+    def add_book(self, project: Project) -> Path | None:
+        """Copy a PDF the user picks into the project, and open it."""
+        start = config.DEFAULT_BOOK.parent if config.DEFAULT_BOOK.parent.is_dir() else Path.home()
+        name, _ = QFileDialog.getOpenFileName(
+            self, f"Add Book to {project.title}", str(start), "PDF files (*.pdf);;All files (*)"
+        )
+        if not name:
+            return None
+        source = Path(name)
+        if not is_pdf(source):
+            QMessageBox.warning(self, "Not a PDF", f"{source.name} isn't a PDF.")
+            return None
+        if source.is_relative_to(project.root):
+            copy = source  # already in it
+        else:
+            copy = project.add_book(source)
+        self.book_chosen.emit(copy)
+        return copy
+
+    def new_folder(self, parent: Path, name: str = NEW_FOLDER, make=None) -> Path | None:
+        """Make a folder in parent and start editing its name; make, if
+        given, fills the folder in before it's shown."""
         source_parent = self.model.index(str(parent))
-        source = self.model.mkdir(source_parent, unused_name(parent))
+        if make is not None:
+            folder = parent / unused_name(parent, name)
+            make(folder)
+            self.proxy.forget(folder)
+            source = self.model.index(str(folder))
+            if not source.isValid():  # the model hasn't seen it yet
+                self.model.fetchMore(source_parent)
+                source = self.model.index(str(folder))
+            self._select_and_rename(source_parent, source)
+            return folder
+        source = self.model.mkdir(source_parent, unused_name(parent, name))
         if not source.isValid():
             return None
+        self._select_and_rename(source_parent, source)
+        return Path(self.model.filePath(source))
+
+    def _select_and_rename(self, source_parent: QModelIndex, source: QModelIndex) -> None:
         index = self.proxy.mapFromSource(source)
         self.tree.expand(self.proxy.mapFromSource(source_parent))
         self.tree.setCurrentIndex(index)
         self.tree.scrollTo(index)
         self.tree.edit(index)
-        return Path(self.model.filePath(source))
 
     def _folder_for(self, index: QModelIndex) -> Path:
         """Where a new folder goes: in the folder clicked, beside the book
