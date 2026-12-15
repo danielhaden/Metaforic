@@ -23,6 +23,13 @@ gegenseitig, "aufzusteigen" → aufsteigen), compounds Ding doesn't have fall
 back to their last part, and a word hyphenated across a line is looked up
 whole. Esc or moving away hides the card.
 
+With speech set up (below), the card has 🔊 buttons that say the word aloud,
+as written and, when it differs, in its dictionary form ("aufzusteigen",
+"aufsteigen"); pressing S while the card is showing says the word as written.
+Speech uses [Piper](https://github.com/OHF-Voice/piper1-gpl), a neural voice
+that runs offline: the voice loads in about a second the first time, then each
+word takes a fifth of a second, and is kept so it plays instantly next time.
+
 Ding is GPL and isn't bundled. Download `de-en.txt.gz` from
 <https://ftp.tu-chemnitz.de/pub/Local/urz/ding/de-en-devel/> into
 `~/Library/Application Support/Metaforic/dictionaries/`; Metaforic indexes it
@@ -121,6 +128,15 @@ uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python -e ".[dev]"
 ```
 
+For speech, install Piper (GPL) and put a German voice, both its `.onnx` and
+`.onnx.json`, from [piper-voices](https://huggingface.co/rhasspy/piper-voices/tree/main/de/de_DE)
+in `~/Library/Application Support/Metaforic/voices/`. Metaforic uses
+`de_DE-thorsten-high` if it's there, else the first voice it finds.
+
+```bash
+uv pip install --python .venv/bin/python -e ".[speech]"
+```
+
 ## Run
 
 ```bash
@@ -150,6 +166,7 @@ QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest
 - `metaforic/text_layer.py`: background reading, caching, and reflowing copied text
 - `metaforic/dictionary.py`: the Ding index and word lookups
 - `metaforic/lookup_card.py`: the hover card
+- `metaforic/speech.py`: saying words aloud with Piper
 - `metaforic/margin.py`: the notes margin and its note cards
 - `metaforic/notes.py`: the notes file format
 - `metaforic/config.py`: library paths and saved settings

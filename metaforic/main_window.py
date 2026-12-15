@@ -30,6 +30,7 @@ from metaforic.glossary_panel import GlossaryPanel
 from metaforic.library import LibraryPanel
 from metaforic.links import Anchor, Link, Links
 from metaforic.reader import ReaderPane
+from metaforic.speech import Speaker
 
 
 class MainWindow(QMainWindow):
@@ -81,6 +82,8 @@ class MainWindow(QMainWindow):
         self._build_actions()
         self._build_toolbar()
         self._build_status_bar()
+        self.speaker = Speaker(self)
+        self.speaker.status.connect(lambda text: self.statusBar().showMessage(text, 6000))
         for pane in (self.main, self.beside):
             self._connect(pane)
         self.main.set_active(True)
@@ -110,6 +113,9 @@ class MainWindow(QMainWindow):
 
     def _connect(self, pane: ReaderPane) -> None:
         viewer = pane.viewer
+        viewer.speaker = self.speaker
+        viewer.card.can_speak = self.speaker.available()
+        viewer.card.speak_tooltip = "Say it (or press S)"
         pane.activated.connect(lambda: self.set_active(pane))
         viewer.page_changed.connect(lambda page: self._on_page_changed(pane, page))
         viewer.zoom_changed.connect(
@@ -621,6 +627,7 @@ class MainWindow(QMainWindow):
             self._dictionary_build.wait()
         for pane in (self.main, self.beside):
             pane.close_book()
+        self.speaker.close()
         s = config.settings()
         s.setValue("window/splitter4", self.splitter.saveState())
         s.setValue("window/reader_main", self.main.splitter.saveState())

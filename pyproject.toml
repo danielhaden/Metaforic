@@ -12,6 +12,8 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
+# Saying words aloud. Piper is GPL; its voices are separate downloads.
+speech = ["piper-tts>=1.9"]
 
 [project.gui-scripts]
 metaforic = "metaforic.app:main"
@@ -25,4 +27,7 @@ include = ["metaforic*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["ocr: runs real text recognition (macOS Vision)"]
+markers = [
+    "ocr: runs real text recognition (macOS Vision)",
+    "speech: speaks with a real Piper voice, if one is installed",
+]

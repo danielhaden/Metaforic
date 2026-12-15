@@ -38,6 +38,16 @@ def dictionary_index_path() -> Path:
     return data_dir() / "dictionaries" / "de-en.sqlite"
 
 
+def voices_dir() -> Path:
+    """Where Piper voices are expected (they aren't bundled)."""
+    return data_dir() / "voices"
+
+
+def speech_cache_dir() -> Path:
+    """Spoken words, kept so each is synthesised only once."""
+    return data_dir() / "speech"
+
+
 def glossary_path(book: Path) -> Path:
     return data_dir() / "glossaries" / f"{book.name}.tsv"
 
