@@ -30,8 +30,9 @@ on the next launch (about a second), or run
 `.venv/bin/python -m metaforic.dictionary build`.
 
 On the left, the ☰ menu holds **Library** (Ctrl+Shift+L), a folder tree of the
-PDFs in `~/biblio`; click a book to switch to it. The **…** button picks a
-different library folder. Books are recognised by content, so PDFs without a
+PDFs in `~/study`, where project folders will live (it's made on first run if
+missing); click a book to switch to it. **File → Choose Library Folder…** or the
+**…** button picks a different folder. Books are recognised by content, so PDFs without a
 `.pdf` extension are listed too. Right-click in the tree for **New Folder**
 (inside the folder clicked, beside the book clicked, or at the top) and
 **Rename Folder**. Books themselves aren't renamed there, since their notes and

@@ -106,6 +106,7 @@ class MainWindow(QMainWindow):
 
         v = self.viewer
         self.open_action = action("Open…", self.choose_book, QKeySequence.StandardKey.Open)
+        self.choose_library_action = action("Choose Library Folder…", self.choose_library_folder)
         self.prev_action = action("Previous", v.previous_page, Qt.Key.Key_PageUp)
         self.next_action = action("Next", v.next_page, Qt.Key.Key_PageDown)
         self.zoom_in_action = action("Zoom In", v.zoom_in, QKeySequence.StandardKey.ZoomIn)
@@ -130,6 +131,8 @@ class MainWindow(QMainWindow):
 
         file_menu = self.menuBar().addMenu("&File")
         file_menu.addAction(self.open_action)
+        file_menu.addSeparator()
+        file_menu.addAction(self.choose_library_action)
 
         edit_menu = self.menuBar().addMenu("&Edit")
         edit_menu.addAction(self.viewer.copy_action)
@@ -181,6 +184,10 @@ class MainWindow(QMainWindow):
         else:
             self.side_pane.hide()
 
+    def choose_library_folder(self) -> None:
+        self.show_panel(self.library)
+        self.library.choose_root()
+
     def show_panel(self, panel: QWidget) -> None:
         self.side_actions[panel].setChecked(True)
         self._show_side(panel)
@@ -221,7 +228,7 @@ class MainWindow(QMainWindow):
     # Books
 
     def choose_book(self) -> None:
-        start = str(self.viewer.path.parent if self.viewer.path else config.LIBRARY_DIR)
+        start = str(self.viewer.path.parent if self.viewer.path else config.library_root())
         # No "*.pdf" filter alone: some books in the library have no extension.
         name, _ = QFileDialog.getOpenFileName(
             self, "Open Book", start, "PDF files (*.pdf);;All files (*)"

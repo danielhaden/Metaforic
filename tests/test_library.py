@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 from PySide6.QtCore import QElapsedTimer, Qt
 from PySide6.QtWidgets import QAbstractItemView
@@ -156,3 +158,21 @@ def test_folder_holding_the_open_book_keeps_its_name(app, shelf):
                     if panel.proxy.index(r, 0, root).data() == "Geometry")
     menu = panel.context_menu(panel.tree.visualRect(geometry).center())
     assert not menu.actions()[1].isEnabled()
+
+
+def test_library_defaults_to_study_folder():
+    assert config.library_root() == Path.home() / "study"
+
+
+def test_file_menu_chooses_the_library_folder(app, shelf, monkeypatch):
+    window = MainWindow()
+    window.show()
+    window.glossary_action.trigger()
+    monkeypatch.setattr("metaforic.library.QFileDialog.getExistingDirectory",
+                        lambda *args: str(shelf))
+    file_menu = window.menuBar().actions()[0].menu()
+    assert window.choose_library_action in file_menu.actions()
+    window.choose_library_action.trigger()
+    assert window.side_pane.currentWidget() is window.library
+    assert window.library.root == shelf
+    assert config.library_root() == shelf

@@ -8,10 +8,12 @@ from PySide6.QtCore import QSettings, QStandardPaths
 ORGANIZATION = "Metaforic"
 APPLICATION = "Metaforic"
 
-LIBRARY_DIR = Path.home() / "biblio"
+# The folder the library tree shows, where project folders live, until
+# another is chosen.
+LIBRARY_DIR = Path.home() / "study"
 
 # The book Metaforic opens on first launch, before anything has been opened.
-DEFAULT_BOOK = LIBRARY_DIR / "Projektive Geometrie - Louis Locher-Ernst.pdf"
+DEFAULT_BOOK = Path.home() / "biblio" / "Projektive Geometrie - Louis Locher-Ernst.pdf"
 
 
 def data_dir() -> Path:
@@ -54,7 +56,10 @@ def settings() -> QSettings:
 
 def library_root() -> Path:
     stored = settings().value("library/root", "", type=str)
-    return Path(stored) if stored and Path(stored).is_dir() else LIBRARY_DIR
+    if stored and Path(stored).is_dir():
+        return Path(stored)
+    LIBRARY_DIR.mkdir(exist_ok=True)
+    return LIBRARY_DIR
 
 
 def remember_library_root(path: Path) -> None:
