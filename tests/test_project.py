@@ -48,7 +48,7 @@ def test_adding_a_book_copies_it_with_its_notes_and_glossary(tmp_path, book):
     ]
     storage = storage_for(copy)
     assert storage.project.root == project.root and storage.book_id == "raumesgeometrie"
-    assert storage.notes == project.root / "notes" / "raumesgeometrie.txt"
+    assert storage.notes == project.root / "notes" / "raumesgeometrie" / "Notes.txt"
     assert "Ein Punkt." in storage.notes.read_text(encoding="utf-8")
     assert storage.glossary == project.root / "glossary.tsv"
     # Both copies brought the same term; the project keeps it once.
@@ -123,3 +123,17 @@ def test_project_glossary_spans_books_and_jumps_between_them(app, tmp_path):
     panel.page_requested.emit("erste", 20)
     assert window.viewer.path == first and window.viewer.current_page == 20
 
+
+
+def test_a_book_has_one_set_of_notes_now_and_room_for_more(tmp_path):
+    project = Project.create(tmp_path / "P")
+    book = project.root / "Buch.pdf"
+    book.write_bytes(b"%PDF-1.4\n")
+    storage = storage_for(book)
+    assert list(storage.notes_sets) == ["Notes"]
+    assert storage.notes == project.root / "notes" / "buch" / "Notes.txt"
+    # A second set is just another file beside it; the default stays first.
+    (project.root / "notes" / "buch").mkdir(parents=True)
+    (project.root / "notes" / "buch" / "Translation.txt").write_text("", encoding="utf-8")
+    assert list(storage_for(book).notes_sets) == ["Notes", "Translation"]
+    assert storage_for(book).notes == storage.notes

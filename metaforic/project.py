@@ -7,7 +7,8 @@ A project is a folder in the library with a `metaforic.json` manifest:
       metaforic.json        the books, each with an id that never changes
       Projektive Geometrie.pdf
       glossary.tsv          one glossary for the whole project
-      notes/<book id>.txt   each book's margin notes
+      notes/<book id>/      each book's margin notes: one file per set
+        Notes.txt           (one set per book for now)
       .metaforic/           recognised text and the like; can be rebuilt
 
 Books are copied in, so a project is complete on its own. Its files refer to
@@ -25,6 +26,10 @@ from metaforic import config
 from metaforic.glossary import format_glossary, parse_glossary
 
 MANIFEST = "metaforic.json"
+# A book's margin notes come in named sets, one file each. Only this one is
+# used so far; a book could later have several (study notes, translation
+# notes) without the files moving.
+DEFAULT_NOTES = "Notes"
 NEW_PROJECT = "New Project"
 
 
@@ -105,8 +110,18 @@ class Project:
         self.save()
         return book_id
 
-    def notes_path(self, book_id: str) -> Path:
-        return self.root / "notes" / f"{book_id}.txt"
+    def notes_path(self, book_id: str, name: str = DEFAULT_NOTES) -> Path:
+        return self.root / "notes" / book_id / f"{name}.txt"
+
+    def notes_sets(self, book_id: str) -> dict[str, Path]:
+        """A book's sets of margin notes by name, the default first, whether
+        or not it has been written yet."""
+        sets = {DEFAULT_NOTES: self.notes_path(book_id)}
+        folder = self.root / "notes" / book_id
+        if folder.is_dir():
+            for file in sorted(folder.glob("*.txt")):
+                sets.setdefault(file.stem, file)
+        return sets
 
     def text_cache_path(self, book_id: str) -> Path:
         return self.root / ".metaforic" / "text" / f"{book_id}.json"
@@ -149,18 +164,24 @@ class Project:
 class Storage:
     """Where one book's notes, glossary, and recognised text are kept."""
 
-    notes: Path
+    notes_sets: dict[str, Path]  # set name → file, the default first
     glossary: Path
     text_cache: Path
     project: Project | None = None
     book_id: str = ""
 
+    @property
+    def notes(self) -> Path:
+        """The set of margin notes shown: for now always the default."""
+        return self.notes_sets[DEFAULT_NOTES]
+
 
 def storage_for(book: Path) -> Storage:
     project = project_for(book)
     if project is None:
-        return Storage(config.notes_path(book), config.glossary_path(book),
+        # Books outside projects keep the single file they've always had.
+        return Storage({DEFAULT_NOTES: config.notes_path(book)}, config.glossary_path(book),
                        config.text_cache_path(book))
     book_id = project.book_id(book)
-    return Storage(project.notes_path(book_id), project.glossary_path,
+    return Storage(project.notes_sets(book_id), project.glossary_path,
                    project.text_cache_path(book_id), project, book_id)

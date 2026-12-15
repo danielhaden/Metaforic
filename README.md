@@ -51,7 +51,7 @@ Locher-Ernst Übersetzung/
   metaforic.json         the project's books, each with a fixed id
   Projektive Geometrie.pdf
   glossary.tsv           one glossary for every book in the project
-  notes/<book id>.txt    each book's margin notes
+  notes/<book id>/Notes.txt   each book's margin notes
   .metaforic/            recognised text; it can be rebuilt
 ```
 
@@ -82,8 +82,11 @@ together to fit stack downward, with a leader line back to their point.
 Clearing a note's text, or **Delete Note** in its context menu, removes it.
 Scrolling over the margin scrolls the pages.
 
-Notes save automatically to one plain text file per book in
-`~/Library/Application Support/Metaforic/notes/<book file name>.txt`. Each note
+Notes save automatically to one plain text file per book: in a project,
+`notes/<book id>/Notes.txt`, and otherwise
+`~/Library/Application Support/Metaforic/notes/<book file name>.txt`. A
+project book's notes folder is there so a book can later have several sets of
+notes, each its own file; for now each book has one. Each note
 starts with a marker line giving its page and how far down the page it sits:
 
 ```
