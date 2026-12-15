@@ -64,6 +64,7 @@ Locher-Ernst Übersetzung/
   Projektive Geometrie.pdf
   glossary.md            one glossary for every book in the project
   links.tsv              links between places in its books
+  conjugations.md        verb tables, filled in by hand
   notes/<book id>/Notes.txt   each book's margin notes
   .metaforic/            recognised text; it can be rebuilt
 ```
@@ -112,6 +113,19 @@ project; a lone book's is in `~/Library/Application Support/Metaforic/glossaries
 Glossaries from before were tab-separated (`.tsv`); they're converted the first
 time they're opened, their English becoming the notes, and the old file is
 left as it was.
+
+The ☰ menu's **Conjugator** (Ctrl+Shift+K) holds verb tables you fill in
+yourself. Right-click a word on the page and choose **Send … to Conjugator**:
+it's added exactly as written (without surrounding punctuation) and its empty
+table opens. Pick a voice (Aktiv, Vorgangspassiv, Zustandspassiv) and fill in
+any of its tenses, each with a field per person: Indikativ (Präsens,
+Präteritum, Perfekt, Plusquamperfekt, Futur I and II), Konjunktiv I (Präsens,
+Perfekt, Futur I and II), Konjunktiv II (Präteritum, Plusquamperfekt, Futur I
+and II), and for the active voice the imperative and the infinitives and
+participles. Each tense's heading counts the forms filled in; everything saves
+as you type. **+** adds a verb, **−** removes one, and double-clicking a verb
+renames it. A project's verbs are kept in its `conjugations.md`, a Markdown
+file listing only the forms filled in, so it can be read or copied anywhere.
 
 To the right of the PDF is a notes margin. Each note is pinned to a point on
 a page and moves with it as you scroll, like a comment in the margin of a
@@ -178,6 +192,7 @@ QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest
 - `metaforic/main_window.py`: window, menus, toolbar, contents sidebar
 - `metaforic/pdf_viewer.py`: the PDF pane (`QPdfView` subclass)
 - `metaforic/glossary.py`, `glossary_panel.py`: the glossary, its terms and notes
+- `metaforic/conjugation.py`, `conjugator_panel.py`: verb tables filled in by hand
 - `metaforic/project.py`: project folders, and where each book's files are kept
 - `metaforic/reader.py`: a reader, one book with its notes margin; the window has two
 - `metaforic/links.py`: links between books, and following one book with another

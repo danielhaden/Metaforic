@@ -82,7 +82,8 @@ def test_window_switches_books_from_library(app, tmp_path):
 def test_hamburger_menu_switches_between_panels(app):
     window = MainWindow()
     window.show()
-    assert window.side_menu.actions() == [window.library_action, window.glossary_action]
+    assert window.side_menu.actions() == [window.library_action, window.glossary_action,
+                                          window.conjugator_action]
     assert window.side_pane.currentWidget() is window.library
     window.glossary_action.trigger()
     assert window.side_pane.isVisible()

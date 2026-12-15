@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 
 from metaforic import config, dictionary
 from metaforic.glossary import Term
+from metaforic.conjugator_panel import ConjugatorPanel
 from metaforic.glossary_panel import GlossaryPanel
 from metaforic.library import LibraryPanel
 from metaforic.links import Anchor, Link, Links
@@ -61,6 +62,8 @@ class MainWindow(QMainWindow):
         self.side_pane = QStackedWidget()
         self.side_pane.addWidget(self.library)
         self.side_pane.addWidget(self.glossary)
+        self.conjugator = ConjugatorPanel()
+        self.side_pane.addWidget(self.conjugator)
 
         self.splitter = QSplitter(Qt.Orientation.Horizontal)
         self.splitter.setChildrenCollapsible(False)
@@ -129,6 +132,7 @@ class MainWindow(QMainWindow):
             lambda factor: pane is self.active and self._update_zoom_label(factor))
         viewer.status.connect(lambda text: self.statusBar().showMessage(text, 4000))
         viewer.glossary_requested.connect(lambda term: self._add_from(pane, term))
+        viewer.conjugation_requested.connect(lambda word: self._conjugate_from(pane, word))
         viewer.mark_clicked.connect(lambda link: self.follow_link(pane, link))
         viewer.menu_extensions.append(lambda menu, pos: self._link_menu(pane, menu, pos))
         viewer.verticalScrollBar().valueChanged.connect(lambda _: self._on_scrolled(pane))
@@ -196,7 +200,10 @@ class MainWindow(QMainWindow):
         # Choosing the panel that's showing hides the pane again.
         self.side_group = QActionGroup(self)
         self.side_group.setExclusionPolicy(QActionGroup.ExclusionPolicy.ExclusiveOptional)
-        self.side_actions = {self.library: self.library_action, self.glossary: self.glossary_action}
+        self.conjugator_action = action(
+            "Conjugator", lambda: self._show_side(self.conjugator), "Ctrl+Shift+K")
+        self.side_actions = {self.library: self.library_action, self.glossary: self.glossary_action,
+                             self.conjugator: self.conjugator_action}
         for act in self.side_actions.values():
             act.setCheckable(True)
             self.side_group.addAction(act)
@@ -228,10 +235,12 @@ class MainWindow(QMainWindow):
         view_menu.addAction(self.sidebar_action)
         view_menu.addAction(self.library_action)
         view_menu.addAction(self.glossary_action)
+        view_menu.addAction(self.conjugator_action)
         view_menu.addAction(self.outline_dock.toggleViewAction())
         # The strip's menu is built before the actions exist; fill it now.
         self.side_menu.addAction(self.library_action)
         self.side_menu.addAction(self.glossary_action)
+        self.side_menu.addAction(self.conjugator_action)
 
         go_menu = self.menuBar().addMenu("&Go")
         go_menu.addAction(self.prev_action)
@@ -452,6 +461,8 @@ class MainWindow(QMainWindow):
                                storage.project.book_names())
         else:
             self.glossary.load(storage.glossary, viewer.title())
+        title = storage.project.title if storage.project is not None else viewer.title()
+        self.conjugator.load(storage.conjugations, title)
 
     def add_note(self) -> None:
         """Add a note in the active book, bringing its margin back if hidden."""
@@ -637,7 +648,8 @@ class MainWindow(QMainWindow):
                 if inner := s.value(key):
                     pane.splitter.restoreState(inner)
         shown = s.value("side/panel", "library", type=str)
-        panels = {"library": self.library, "glossary": self.glossary}
+        panels = {"library": self.library, "glossary": self.glossary,
+                  "conjugator": self.conjugator}
         if shown in panels:
             self.show_panel(panels[shown])
         else:
@@ -677,6 +689,18 @@ class MainWindow(QMainWindow):
             self.speaker.say(card.forms[0])
 
     # Glossary
+
+    def _conjugate_from(self, pane: ReaderPane, word: str) -> None:
+        self.set_active(pane)
+        self.send_to_conjugator(word)
+
+    def send_to_conjugator(self, word: str) -> None:
+        """Show a verb's table in the conjugator, starting one if it's new."""
+        self.show_panel(self.conjugator)
+        if self.conjugator.add_verb(word):
+            self.statusBar().showMessage(f"Added “{word}” to the conjugator", 4000)
+        else:
+            self.statusBar().showMessage(f"“{word}” is already in the conjugator", 4000)
 
     def _add_from(self, pane: ReaderPane, term: Term) -> None:
         self.set_active(pane)
@@ -725,13 +749,15 @@ class MainWindow(QMainWindow):
         for pane in (self.main, self.beside):
             pane.close_book()
         self.speaker.close()
+        self.conjugator.save()
         s = config.settings()
         s.setValue("window/splitter4", self.splitter.saveState())
         s.setValue("window/reader_main", self.main.splitter.saveState())
         s.setValue("window/reader_beside", self.beside.splitter.saveState())
         checked = self.side_group.checkedAction()
         shown = next((name for name, panel in (("library", self.library),
-                                               ("glossary", self.glossary))
+                                               ("glossary", self.glossary),
+                                               ("conjugator", self.conjugator))
                       if self.side_actions[panel] is checked), "")
         s.setValue("side/panel", shown)
         s.setValue("window/geometry", self.saveGeometry())

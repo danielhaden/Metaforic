@@ -8,6 +8,7 @@ A project is a folder in the library with a `metaforic.json` manifest:
       Projektive Geometrie.pdf
       glossary.md           one glossary for the whole project
       links.tsv             links between points in its books
+      conjugations.md       verb tables, filled in by hand
       notes/<book id>/      each book's margin notes: one file per set
         Notes.txt           (one set per book for now)
       .metaforic/           recognised text and the like; can be rebuilt
@@ -24,6 +25,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from metaforic import config
+from metaforic.conjugation import Conjugations
 from metaforic.glossary import format_glossary, read_glossary
 
 MANIFEST = "metaforic.json"
@@ -82,6 +84,10 @@ class Project:
     @property
     def glossary_path(self) -> Path:
         return self.root / "glossary.md"
+
+    @property
+    def conjugations_path(self) -> Path:
+        return self.root / "conjugations.md"
 
     @property
     def links_path(self) -> Path:
@@ -144,7 +150,19 @@ class Project:
                 new.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(old, new)
         self.merge_glossary(config.glossary_path(source), book_id)
+        self.merge_conjugations(config.conjugations_path(source))
         return destination
+
+    def merge_conjugations(self, source: Path) -> int:
+        """Add another file's verbs that this project lacks; how many were added."""
+        incoming = Conjugations(source)
+        if not incoming.verbs:
+            return 0
+        mine = Conjugations(self.conjugations_path)
+        added = [v for v in incoming.verbs if mine.find(v.name) is None]
+        mine.verbs += added
+        mine.save()
+        return len(added)
 
     def merge_glossary(self, source: Path, book_id: str = "") -> int:
         """Add another glossary's terms that this one lacks; how many were added."""
@@ -175,6 +193,7 @@ class Storage:
     text_cache: Path
     project: Project | None = None
     book_id: str = ""
+    conjugations: Path | None = None
 
     @property
     def notes(self) -> Path:
@@ -187,7 +206,9 @@ def storage_for(book: Path) -> Storage:
     if project is None:
         # Books outside projects keep the single file they've always had.
         return Storage({DEFAULT_NOTES: config.notes_path(book)}, config.glossary_path(book),
-                       config.text_cache_path(book))
+                       config.text_cache_path(book),
+                       conjugations=config.conjugations_path(book))
     book_id = project.book_id(book)
     return Storage(project.notes_sets(book_id), project.glossary_path,
-                   project.text_cache_path(book_id), project, book_id)
+                   project.text_cache_path(book_id), project, book_id,
+                   project.conjugations_path)

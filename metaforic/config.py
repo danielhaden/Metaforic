@@ -38,6 +38,10 @@ def dictionary_index_path() -> Path:
     return data_dir() / "dictionaries" / "de-en.sqlite"
 
 
+def conjugations_path(book: Path) -> Path:
+    return data_dir() / "conjugations" / f"{book.name}.md"
+
+
 def voices_dir() -> Path:
     """Where Piper voices are expected (they aren't bundled)."""
     return data_dir() / "voices"

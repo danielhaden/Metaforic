@@ -37,6 +37,7 @@ class PdfViewer(QPdfView):
     selection_changed = Signal(bool)  # whether anything is selected
     glossary_requested = Signal(object)  # Term
     mark_clicked = Signal(object)  # the payload of a link mark
+    conjugation_requested = Signal(str)  # a word, as it's written
     status = Signal(str)
 
     def __init__(self, parent=None):
@@ -433,6 +434,10 @@ class PdfViewer(QPdfView):
             term = self.glossary_term(*target)
             menu.addAction(f"Add “{term.german}” to Glossary",
                            lambda: self.glossary_requested.emit(term))
+            word = clean_word(self.lookup_word(*target))
+            if word:
+                menu.addAction(f"Send “{word}” to Conjugator",
+                               lambda: self.conjugation_requested.emit(word))
         runs = self.selection()
         phrase = self.selected_text()
         if runs and 1 < len(phrase.split()) <= GLOSSARY_PHRASE_WORDS:
