@@ -22,6 +22,7 @@ from metaforic import config
 from metaforic.margin import NotesMargin
 from metaforic.pdf_viewer import PdfViewer
 from metaforic.project import Storage, storage_for
+from metaforic.typeset import is_markdown, typeset
 
 
 class ReaderPane(QWidget):
@@ -109,7 +110,16 @@ class ReaderPane(QWidget):
         """Open a book with its notes; an error message, or None."""
         self.save()
         storage = storage_for(path)
-        error = self.viewer.load(path, storage.text_cache)
+        pages = None
+        if is_markdown(path):
+            try:
+                typeset(path, storage.pages, storage.text_cache)
+            except UnicodeDecodeError:
+                return "The file isn't plain UTF-8 text."
+            except OSError as problem:
+                return f"The file could not be opened: {problem.strerror or problem}"
+            pages = storage.pages
+        error = self.viewer.load(path, storage.text_cache, pages)
         if error:
             return error
         self.storage = storage

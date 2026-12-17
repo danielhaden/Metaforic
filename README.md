@@ -3,9 +3,17 @@
 A desktop reader, translator and learning tool for German texts, built with
 PySide6.
 
-Right now it is a PDF reader: continuous scrolling, page navigation, zoom and
+It reads PDFs and Markdown files: continuous scrolling, page navigation, zoom and
 fit modes, a contents sidebar for PDFs that carry an outline, and it reopens
 the last book at the page you left it.
+
+A Markdown file (`.md` or `.markdown`) is typeset as book pages when it's
+opened, so notes, links, selection and word lookup work on it just as they do
+on a PDF. Its words come from the file itself, with no text recognition. If
+the file changes, it's laid out again the next time it's opened; notes and
+links stay at the same place on the page, so a large edit can leave them beside
+different text. The typeset pages can be rebuilt, and live with the book's
+other files under `.metaforic/` in its project.
 
 Drag across the page to select text, double-click to select a word, and
 shift-click to extend; **Edit → Copy** (Ctrl+C) copies it. The text comes from
@@ -42,10 +50,11 @@ The « button under ☰ folds the sidebar away and » brings it back
 (**View → Show Sidebar**, Ctrl+⌘S); dragging its edge shut folds it too.
 
 On the left, the ☰ menu holds **Library** (Ctrl+Shift+L), a folder tree of the
-PDFs in `~/study`, where project folders will live (it's made on first run if
+PDFs and Markdown files in `~/study`, where project folders will live (it's made on first run if
 missing); click a book to switch to it. **File → Choose Library Folder…** or the
 **…** button picks a different folder. Books are recognised by content, so PDFs without a
-`.pdf` extension are listed too. Right-click in the tree for **New Folder**
+`.pdf` extension are listed too. A project's own `glossary.md` and
+`conjugations.md` are not. Right-click in the tree for **New Folder**
 (inside the folder clicked, beside the book clicked, or at the top) and
 **Rename Folder**. Books themselves aren't renamed there, since their notes and
 glossary are kept under their file names, and the folder holding the open book
@@ -55,7 +64,7 @@ keeps its name while it's open.
 
 A translation project is a folder in the library that holds its books and
 everything made from them. Right-click in the tree and choose **New Project**,
-name it, then right-click it and choose **Add Book to “…”** to copy a PDF in
+name it, then right-click it and choose **Add Book to “…”** to copy a book in
 (the original stays where it was). Projects show in bold.
 
 ```
@@ -90,7 +99,7 @@ matching the places between links proportionally. A project's links are kept in
 its `links.tsv`.
 
 A book added to a project brings its existing notes, recognised text, and
-glossary terms with it. A PDF put into a project folder by hand joins the
+glossary terms with it. A book put into a project folder by hand joins the
 project the first time it's opened. Books outside any project keep their files
 in `~/Library/Application Support/Metaforic/` as before.
 
@@ -217,6 +226,7 @@ QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest
 - `metaforic/links.py`: links between books, and following one book with another
 - `metaforic/library.py`: the library folder tree
 - `metaforic/ocr.py`: German text recognition with Apple Vision
+- `metaforic/typeset.py`: Markdown files, laid out as pages with their words
 - `metaforic/text_layer.py`: background reading, caching, and reflowing copied text
 - `metaforic/dictionary.py`: the Ding index and word lookups
 - `metaforic/lookup_card.py`: the hover card

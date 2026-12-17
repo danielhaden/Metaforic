@@ -1,4 +1,4 @@
-"""The library panel: a folder tree of PDFs and translation projects, for
+"""The library panel: a folder tree of books (PDFs and Markdown) and translation projects, for
 switching between books."""
 
 from pathlib import Path
@@ -21,10 +21,12 @@ from PySide6.QtWidgets import (
 )
 
 from metaforic import config
-from metaforic.project import NEW_PROJECT, Project, is_project, project_for
+from metaforic.project import NEW_PROJECT, Project, is_own_file, is_project, project_for
+from metaforic.typeset import is_markdown
 
 TREE_FONT_SCALE = 0.85  # a touch smaller than the system font, to fit long titles
 NEW_FOLDER = "New Folder"
+BOOK_FILES = "Books (*.pdf *.md *.markdown);;All files (*)"
 
 
 def is_pdf(path: Path) -> bool:
@@ -40,8 +42,12 @@ def is_pdf(path: Path) -> bool:
         return False
 
 
-class PdfFilter(QSortFilterProxyModel):
-    """Folders and PDFs only, with projects in bold."""
+def is_book(path: Path) -> bool:
+    return is_markdown(path) or is_pdf(path)
+
+
+class BookFilter(QSortFilterProxyModel):
+    """Folders and books only, with projects in bold."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -66,8 +72,8 @@ class PdfFilter(QSortFilterProxyModel):
                         and self.is_project(model.filePath(parent)))
         path = model.filePath(index)
         if path not in self._checked:
-            self._checked[path] = is_pdf(Path(path))
-        return self._checked[path]
+            self._checked[path] = is_book(Path(path))
+        return self._checked[path] and not is_own_file(Path(path))
 
     def data(self, index: QModelIndex, role=Qt.ItemDataRole.DisplayRole):
         if role in (Qt.ItemDataRole.FontRole, Qt.ItemDataRole.ToolTipRole):
@@ -113,7 +119,7 @@ class LibraryPanel(QWidget):
         self.model = QFileSystemModel(self)
         self.model.setFilter(QDir.Filter.AllDirs | QDir.Filter.Files | QDir.Filter.NoDotAndDotDot)
         self.model.setReadOnly(False)  # for making and renaming folders
-        self.proxy = PdfFilter(self)
+        self.proxy = BookFilter(self)
         self.proxy.setSourceModel(self.model)
         self.proxy.setSortCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
 
@@ -222,16 +228,16 @@ class LibraryPanel(QWidget):
         return self.new_folder(parent, NEW_PROJECT, make=Project.create)
 
     def add_book(self, project: Project) -> Path | None:
-        """Copy a PDF the user picks into the project, and open it."""
+        """Copy a book the user picks into the project, and open it."""
         start = config.DEFAULT_BOOK.parent if config.DEFAULT_BOOK.parent.is_dir() else Path.home()
         name, _ = QFileDialog.getOpenFileName(
-            self, f"Add Book to {project.title}", str(start), "PDF files (*.pdf);;All files (*)"
+            self, f"Add Book to {project.title}", str(start), BOOK_FILES
         )
         if not name:
             return None
         source = Path(name)
-        if not is_pdf(source):
-            QMessageBox.warning(self, "Not a PDF", f"{source.name} isn't a PDF.")
+        if not is_book(source):
+            QMessageBox.warning(self, "Not a Book", f"{source.name} isn't a PDF or Markdown file.")
             return None
         if source.is_relative_to(project.root):
             copy = source  # already in it

@@ -30,6 +30,8 @@ from metaforic.conjugation import Conjugations
 from metaforic.glossary import format_glossary, read_glossary
 
 MANIFEST = "metaforic.json"
+GLOSSARY = "glossary.md"
+CONJUGATIONS = "conjugations.md"
 # A book's margin notes come in named sets, one file each. Only this one is
 # used so far; a book could later have several (study notes, translation
 # notes) without the files moving.
@@ -39,6 +41,11 @@ NEW_PROJECT = "New Project"
 
 def is_project(folder: Path) -> bool:
     return (folder / MANIFEST).is_file()
+
+
+def is_own_file(path: Path) -> bool:
+    """A Markdown file the app keeps in a project, rather than a book in it."""
+    return path.name in (GLOSSARY, CONJUGATIONS) and is_project(path.parent)
 
 
 def project_for(book: Path) -> "Project | None":
@@ -84,7 +91,7 @@ class Project:
 
     @property
     def glossary_path(self) -> Path:
-        return self.root / "glossary.md"
+        return self.root / GLOSSARY
 
     @property
     def learning_path(self) -> Path:
@@ -92,7 +99,7 @@ class Project:
 
     @property
     def conjugations_path(self) -> Path:
-        return self.root / "conjugations.md"
+        return self.root / CONJUGATIONS
 
     @property
     def links_path(self) -> Path:
@@ -141,6 +148,9 @@ class Project:
 
     def text_cache_path(self, book_id: str) -> Path:
         return self.root / ".metaforic" / "text" / f"{book_id}.json"
+
+    def pages_path(self, book_id: str) -> Path:
+        return self.root / ".metaforic" / "pages" / f"{book_id}.pdf"
 
     def add_book(self, source: Path) -> Path:
         """Copy a book into the project, bringing its notes, recognised text,
@@ -196,6 +206,7 @@ class Storage:
     notes_sets: dict[str, Path]  # set name → file, the default first
     glossary: Path
     text_cache: Path
+    pages: Path  # a Markdown book, typeset; unused for a PDF
     project: Project | None = None
     book_id: str = ""
     conjugations: Path | None = None
@@ -212,10 +223,11 @@ def storage_for(book: Path) -> Storage:
     if project is None:
         # Books outside projects keep the single file they've always had.
         return Storage({DEFAULT_NOTES: config.notes_path(book)}, config.glossary_path(book),
-                       config.text_cache_path(book),
+                       config.text_cache_path(book), config.pages_path(book),
                        conjugations=config.conjugations_path(book),
                        learning=config.learning_path(book))
     book_id = project.book_id(book)
     return Storage(project.notes_sets(book_id), project.glossary_path,
-                   project.text_cache_path(book_id), project, book_id,
+                   project.text_cache_path(book_id), project.pages_path(book_id),
+                   project, book_id,
                    project.conjugations_path, project.learning_path)

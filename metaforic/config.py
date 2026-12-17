@@ -66,6 +66,11 @@ def text_cache_path(book: Path) -> Path:
     return data_dir() / "text" / f"{book.name}.json"
 
 
+def pages_path(book: Path) -> Path:
+    """A Markdown book's pages, once typeset."""
+    return data_dir() / "pages" / f"{book.name}.pdf"
+
+
 def settings() -> QSettings:
     # QSettings(org, app) would always use the native store; going through
     # defaultFormat() lets tests redirect settings to a scratch INI file.

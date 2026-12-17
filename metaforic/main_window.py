@@ -31,7 +31,7 @@ from metaforic.glossary import Term
 from metaforic.conjugator_panel import ConjugatorPanel
 from metaforic.glossary_panel import GlossaryPanel
 from metaforic.learn_view import LearnView
-from metaforic.library import LibraryPanel
+from metaforic.library import BOOK_FILES, LibraryPanel
 from metaforic.links import Anchor, Link, Links
 from metaforic.reader import ReaderPane
 from metaforic.speech import Speaker
@@ -434,9 +434,9 @@ class MainWindow(QMainWindow):
 
     def _pick_book(self, caption: str) -> Path | None:
         start = str(self.viewer.path.parent if self.viewer.path else config.library_root())
-        # No "*.pdf" filter alone: some books in the library have no extension.
+        # Not books' extensions alone: some books in the library have no extension.
         name, _ = QFileDialog.getOpenFileName(
-            self, caption, start, "PDF files (*.pdf);;All files (*)"
+            self, caption, start, BOOK_FILES
         )
         return Path(name) if name else None
 

@@ -89,17 +89,21 @@ class PdfViewer(QPdfView):
         self.zoomFactorChanged.connect(self._emit_zoom)
         self.zoomModeChanged.connect(self._emit_zoom)
 
-    def load(self, path: Path, text_cache: Path) -> str | None:
-        """Open `path`, returning an error message, or None on success."""
+    def load(self, path: Path, text_cache: Path, pages: Path | None = None) -> str | None:
+        """Open `path`, returning an error message, or None on success.
+
+        `pages` is the PDF to show for a book that isn't one itself.
+        """
+        pages = pages or path
         self.clear_selection()
         self._end_hover()
-        error = self.document.load(str(path))
+        error = self.document.load(str(pages))
         if error != QPdfDocument.Error.None_:
             self.path = None
             self.text_layer.close()
             return _ERRORS.get(error, "The file could not be opened.")
         self.path = path
-        self.text_layer.open(path, text_cache)
+        self.text_layer.open(pages, text_cache)
         return None
 
     @property

@@ -115,7 +115,7 @@ class TextLayer(QObject):
             return  # a page from the book open before this one
         self._pending.discard(page)
         self._pages[page] = words
-        _save_cache(self.cache_path, self._pages)
+        save_words(self.cache_path, self._pages)
         self.page_ready.emit(page)
 
     def _on_failed(self, path: str, page: int, message: str) -> None:
@@ -124,21 +124,36 @@ class TextLayer(QObject):
             self.status.emit(f"Could not read the text on page {page + 1}: {message}")
 
 
-def _load_cache(path: Path) -> dict[int, list[Word]]:
+def _read_json(path: Path) -> dict:
     try:
-        body = json.loads(path.read_text(encoding="utf-8"))
+        return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
-    if body.get("version") != CACHE_VERSION or body.get("languages") != ocr.LANGUAGES:
+
+
+def cached_source(path: Path) -> str:
+    """What the words saved at path were laid out from; "" for recognised ones."""
+    body = _read_json(path)
+    return body.get("source", "") if body.get("version") == CACHE_VERSION else ""
+
+
+def _load_cache(path: Path) -> dict[int, list[Word]]:
+    body = _read_json(path)
+    if body.get("version") != CACHE_VERSION:
+        return {}
+    # Recognised words depend on the language looked for; laid-out ones don't.
+    if not body.get("source") and body.get("languages") != ocr.LANGUAGES:
         return {}
     return {int(page): [Word.from_json(w) for w in words]
             for page, words in body.get("pages", {}).items()}
 
 
-def _save_cache(path: Path, pages: dict[int, list[Word]]) -> None:
+def save_words(path: Path, pages: dict[int, list[Word]], engine: str = "apple-vision",
+               source: str = "") -> None:
     body = {
         "version": CACHE_VERSION,
-        "engine": "apple-vision",
+        "engine": engine,
+        "source": source,
         "languages": ocr.LANGUAGES,
         "pages": {str(page): [w.to_json() for w in words] for page, words in sorted(pages.items())},
     }
