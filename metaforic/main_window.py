@@ -33,6 +33,7 @@ from metaforic.glossary_panel import GlossaryPanel
 from metaforic.learn_view import LearnView
 from metaforic.library import BOOK_FILES, LibraryPanel
 from metaforic.links import Anchor, Link, Links
+from metaforic.pdf_viewer import add_colors, color_icon
 from metaforic.reader import ReaderPane
 from metaforic.speech import Speaker
 
@@ -140,6 +141,7 @@ class MainWindow(QMainWindow):
         viewer.page_changed.connect(lambda page: self._on_page_changed(pane, page))
         viewer.zoom_changed.connect(
             lambda factor: pane is self.active and self._update_zoom_label(factor))
+        viewer.highlights_changed.connect(lambda: self._on_highlighted(pane))
         viewer.status.connect(lambda text: self.statusBar().showMessage(text, 4000))
         viewer.glossary_requested.connect(lambda term: self._add_from(pane, term))
         viewer.conjugation_requested.connect(lambda word: self._conjugate_from(pane, word))
@@ -229,10 +231,11 @@ class MainWindow(QMainWindow):
         file_menu.addSeparator()
         file_menu.addAction(self.choose_library_action)
 
-        # Each reader has its own Copy, for the shortcut to work in it; the
-        # menu shows the active one's.
+        # Each reader has its own Copy and Highlight, for the shortcuts to work
+        # in it; the menu shows the active one's.
         self.edit_menu = self.menuBar().addMenu("&Edit")
         self.edit_menu.addAction(self.viewer.copy_action)
+        self.edit_menu.addAction(self.viewer.highlight_action)
 
         view_menu = self.menuBar().addMenu("&View")
         for act in (self.zoom_in_action, self.zoom_out_action, self.actual_size_action,
@@ -417,6 +420,19 @@ class MainWindow(QMainWindow):
         bar.addSeparator()
         bar.addAction(self.add_note_action)
 
+        # Click to highlight the selection; the arrow picks the color.
+        self.highlighter = QToolButton()
+        self.highlighter.setText("Highlight")
+        self.highlighter.setToolTip("Highlight the selected text (H)")
+        self.highlighter.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.highlighter.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
+        self.highlighter.clicked.connect(lambda: self.highlight())
+        colors = QMenu(self.highlighter)
+        add_colors(colors, self.highlight)
+        self.highlighter.setMenu(colors)
+        bar.addWidget(self.highlighter)
+        self._sync_highlighter()
+
     def _build_status_bar(self) -> None:
         self.zoom_label = QLabel()
         self.statusBar().addPermanentWidget(self.zoom_label)
@@ -504,6 +520,7 @@ class MainWindow(QMainWindow):
         self.outline.expandToDepth(0)
         self.edit_menu.clear()
         self.edit_menu.addAction(viewer.copy_action)
+        self.edit_menu.addAction(viewer.highlight_action)
         self.add_note_action.setEnabled(pane.path is not None)
         self._sync_notes_action()
         self._update_zoom_label(viewer.effective_zoom())
@@ -529,6 +546,26 @@ class MainWindow(QMainWindow):
         """Add a note in the active book, bringing its margin back if hidden."""
         self.active.set_notes_visible(True)
         self.notes.add_note_here()
+
+    def highlight(self, color: str | None = None) -> None:
+        """Highlight the active book's selection. A color is kept for next
+        time, even when nothing's selected."""
+        if color is not None:
+            config.remember_highlight_color(color)
+        if self.viewer.highlight_selection(color) is None and color is None:
+            self.statusBar().showMessage("Select some text to highlight first", 4000)
+        self._sync_highlighter()
+
+    def _sync_highlighter(self) -> None:
+        self.highlighter.setIcon(color_icon(config.highlight_color()))
+
+    def _on_highlighted(self, pane: ReaderPane) -> None:
+        """Show the change in the other reader too, if it has the same book."""
+        self._sync_highlighter()
+        other = self.other(pane).viewer
+        if other.highlights.path == pane.viewer.highlights.path:
+            other.highlights.reload()
+            other.viewport().update()
 
     def _sync_notes_action(self) -> None:
         self.notes_margin_action.blockSignals(True)

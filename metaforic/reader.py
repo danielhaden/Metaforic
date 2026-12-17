@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from metaforic import config
+from metaforic.highlights import Highlights
 from metaforic.margin import NotesMargin
 from metaforic.pdf_viewer import PdfViewer
 from metaforic.project import Storage, storage_for
@@ -134,6 +135,7 @@ class ReaderPane(QWidget):
         if error:
             return error
         self.storage = storage
+        self.viewer.set_highlights(Highlights(storage.highlights))
         self.notes.load(storage.notes)
         # The file's name: a translation's PDF often carries the original's title.
         self.title.setText(path.stem)

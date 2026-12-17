@@ -26,6 +26,14 @@ background as you reach them and cached in
 Copied text is reflowed: lines join into running text, words hyphenated across
 a line break are rejoined, and indented or spaced lines start new paragraphs.
 
+To highlight, select text and press H, or click **Highlight** in the toolbar,
+whose arrow picks the color: yellow, green, blue or pink. Right-clicking a
+selection offers the colors too, and right-clicking a highlight changes its
+color or removes it. Highlights are saved at once, in the book's
+`notes/<book id>/highlights.json` in a project, or under
+`~/Library/Application Support/Metaforic/highlights/`; the PDF itself is never
+changed.
+
 Rest the pointer on a German word for about half a second and a card shows
 its English translations from the offline Ding dictionary (TU Chemnitz).
 Inflected words are traced back to forms Ding lists ("gegenseitigen" →
@@ -100,8 +108,8 @@ Scrolling** is on, scrolling either book keeps the other level with it,
 matching the places between links proportionally. A project's links are kept in
 its `links.tsv`.
 
-A book added to a project brings its existing notes, recognised text, and
-glossary terms with it. A book put into a project folder by hand joins the
+A book added to a project brings its existing notes, highlights, recognised text,
+and glossary terms with it. A book put into a project folder by hand joins the
 project the first time it's opened. Books outside any project keep their files
 in `~/Library/Application Support/Metaforic/` as before.
 
@@ -233,6 +241,7 @@ QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest
 - `metaforic/dictionary.py`: the Ding index and word lookups
 - `metaforic/lookup_card.py`: the hover card
 - `metaforic/speech.py`: saying words aloud with Piper
+- `metaforic/highlights.py`: highlighted passages and their file
 - `metaforic/margin.py`: the notes margin and its note cards
 - `metaforic/notes.py`: the notes file format
 - `metaforic/config.py`: library paths and saved settings

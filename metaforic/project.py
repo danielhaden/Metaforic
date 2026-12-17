@@ -12,6 +12,7 @@ A project is a folder in the library with a `metaforic.json` manifest:
       learning.json         how the glossary's flashcards are going
       notes/<book id>/      each book's margin notes: one file per set
         Notes.txt           (one set per book for now)
+        highlights.json     the passages marked in color
       .metaforic/           recognised text and the like; can be rebuilt
 
 Books are copied in, so a project is complete on its own. Its files refer to
@@ -146,6 +147,9 @@ class Project:
                 sets.setdefault(file.stem, file)
         return sets
 
+    def highlights_path(self, book_id: str) -> Path:
+        return self.root / "notes" / book_id / "highlights.json"
+
     def text_cache_path(self, book_id: str) -> Path:
         return self.root / ".metaforic" / "text" / f"{book_id}.json"
 
@@ -153,13 +157,14 @@ class Project:
         return self.root / ".metaforic" / "pages" / f"{book_id}.pdf"
 
     def add_book(self, source: Path) -> Path:
-        """Copy a book into the project, bringing its notes, recognised text,
-        and glossary terms along. Returns the copy's path."""
+        """Copy a book into the project, bringing its notes, highlights,
+        recognised text, and glossary terms along. Returns the copy's path."""
         name = source.name if source.suffix else f"{source.name}.pdf"
         destination = _unused(self.root / name)
         shutil.copy2(source, destination)
         book_id = self.book_id(destination)
         for old, new in ((config.notes_path(source), self.notes_path(book_id)),
+                         (config.highlights_path(source), self.highlights_path(book_id)),
                          (config.text_cache_path(source), self.text_cache_path(book_id))):
             if old.is_file() and not new.exists():
                 new.parent.mkdir(parents=True, exist_ok=True)
@@ -207,6 +212,7 @@ class Storage:
     glossary: Path
     text_cache: Path
     pages: Path  # a Markdown book, typeset; unused for a PDF
+    highlights: Path
     project: Project | None = None
     book_id: str = ""
     conjugations: Path | None = None
@@ -224,10 +230,11 @@ def storage_for(book: Path) -> Storage:
         # Books outside projects keep the single file they've always had.
         return Storage({DEFAULT_NOTES: config.notes_path(book)}, config.glossary_path(book),
                        config.text_cache_path(book), config.pages_path(book),
+                       config.highlights_path(book),
                        conjugations=config.conjugations_path(book),
                        learning=config.learning_path(book))
     book_id = project.book_id(book)
     return Storage(project.notes_sets(book_id), project.glossary_path,
                    project.text_cache_path(book_id), project.pages_path(book_id),
-                   project, book_id,
+                   project.highlights_path(book_id), project, book_id,
                    project.conjugations_path, project.learning_path)

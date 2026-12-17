@@ -30,6 +30,19 @@ def notes_path(book: Path) -> Path:
     return data_dir() / "notes" / f"{book.name}.txt"
 
 
+def highlights_path(book: Path) -> Path:
+    return data_dir() / "highlights" / f"{book.name}.json"
+
+
+def highlight_color() -> str:
+    """The color last highlighted with."""
+    return settings().value("reader/highlight_color", "", type=str)
+
+
+def remember_highlight_color(color: str) -> None:
+    settings().setValue("reader/highlight_color", color)
+
+
 def ding_source_path() -> Path:
     """Where the Ding de-en dictionary file is expected (it isn't bundled)."""
     return data_dir() / "dictionaries" / "de-en.txt.gz"

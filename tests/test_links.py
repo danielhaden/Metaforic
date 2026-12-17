@@ -79,7 +79,8 @@ def test_opening_beside_shows_two_readers_and_switches_the_active_one(app, two_b
 
     window.main.activated.emit()
     assert window.active is window.main
-    assert window.edit_menu.actions() == [window.main.viewer.copy_action]
+    assert window.edit_menu.actions() == [window.main.viewer.copy_action,
+                                          window.main.viewer.highlight_action]
     window.main.viewer.go_to(40)
     assert window.page_box.value() == 41
 

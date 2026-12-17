@@ -5,13 +5,25 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QAction, QGuiApplication, QKeySequence, QPainter, QPalette
+from PySide6.QtGui import (
+    QAction,
+    QColor,
+    QGuiApplication,
+    QIcon,
+    QKeySequence,
+    QPainter,
+    QPainterPath,
+    QPalette,
+    QPixmap,
+)
 from PySide6.QtPdf import QPdfDocument
 from PySide6.QtPdfWidgets import QPdfView
 from PySide6.QtWidgets import QMenu
 
+from metaforic import config
 from metaforic.dictionary import Dictionary, clean_word
 from metaforic.glossary import Term
+from metaforic.highlights import COLORS, DEFAULT_COLOR, Highlight, Highlights, line_bands
 from metaforic.lookup_card import LookupCard
 from metaforic.ocr import Word
 from metaforic.text_layer import TextLayer, join_words
@@ -40,6 +52,7 @@ class PdfViewer(QPdfView):
     mark_clicked = Signal(object)  # the payload of a link mark
     conjugation_requested = Signal(str)  # a word, as it's written
     moved = Signal()  # the reader scrolled or zoomed
+    highlights_changed = Signal()  # one was added, removed, or recolored here
     status = Signal(str)
 
     def __init__(self, parent=None):
@@ -94,6 +107,15 @@ class PdfViewer(QPdfView):
         self.copy_action.setEnabled(False)
         self.copy_action.triggered.connect(self.copy)
         self.addAction(self.copy_action)
+
+        self.highlights = Highlights()
+        self.highlight_action = QAction("Highlight", self)
+        self.highlight_action.setShortcut("H")
+        # As with Copy, so H types as usual outside the pages.
+        self.highlight_action.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self.highlight_action.setEnabled(False)
+        self.highlight_action.triggered.connect(lambda: self.highlight_selection())
+        self.addAction(self.highlight_action)
 
         self.pageNavigator().currentPageChanged.connect(self.page_changed)
         self.zoomFactorChanged.connect(self._emit_zoom)
@@ -315,6 +337,7 @@ class PdfViewer(QPdfView):
     def _selection_updated(self) -> None:
         has = bool(self.selection())
         self.copy_action.setEnabled(has)
+        self.highlight_action.setEnabled(has)
         self.selection_changed.emit(has)
         self.viewport().update()
 
@@ -499,6 +522,7 @@ class PdfViewer(QPdfView):
             term = Term(" ".join(phrase.split()), page=runs[0][0])
             menu.addAction(f"Add “{term.german}” to Glossary",
                            lambda: self.glossary_requested.emit(term))
+        self._highlight_menu(menu, pos, bool(runs))
         for extend in self.menu_extensions:
             if menu.actions() and not menu.actions()[-1].isSeparator():
                 menu.addSeparator()
@@ -507,6 +531,85 @@ class PdfViewer(QPdfView):
             menu.addSeparator()
         menu.addAction(self.copy_action)
         return menu
+
+    # Highlights
+
+    def set_highlights(self, highlights: Highlights) -> None:
+        self.highlights = highlights
+        self.viewport().update()
+
+    def highlight_selection(self, color: str | None = None) -> Highlight | None:
+        """Mark the selected text, in the color last used unless one's given."""
+        runs = self.selection()
+        if not runs:
+            return None
+        color = color or config.highlight_color()
+        if color not in COLORS:
+            color = DEFAULT_COLOR
+        config.remember_highlight_color(color)
+        highlight = Highlight(color, self.selected_text(),
+                              {page: line_bands(words) for page, _, words in runs})
+        self.highlights.add(highlight)
+        self.clear_selection()  # its tint would hide the color
+        self._highlights_updated()
+        return highlight
+
+    def highlight_at(self, pos: QPointF) -> Highlight | None:
+        spot = self.spot_at(pos)
+        return self.highlights.at(*spot) if spot is not None else None
+
+    def _highlights_updated(self) -> None:
+        self.viewport().update()
+        self.highlights_changed.emit()
+
+    def _highlight_menu(self, menu: QMenu, pos: QPointF, selected: bool) -> None:
+        here = self.highlight_at(pos)
+        if not selected and here is None:
+            return
+        if menu.actions():
+            menu.addSeparator()
+        if selected:
+            add_colors(menu.addMenu("Highlight"), self.highlight_selection)
+        if here is not None:
+            def recolor(color: str) -> None:
+                self.highlights.recolor(here, color)
+                self._highlights_updated()
+
+            def remove() -> None:
+                self.highlights.remove(here)
+                self._highlights_updated()
+
+            add_colors(menu.addMenu("Highlight Color"), recolor, here.color)
+            menu.addAction("Remove Highlight", remove)
+
+    def _paint_highlights(self, painter: QPainter) -> None:
+        if not self.highlights.items:
+            return
+        offset = QPointF(self.scroll_offset())
+        visible = QRectF(self.viewport().rect())
+        rects = self.page_rects()
+        # One shape per color, so overlaps in a color don't darken.
+        inks: dict[str, QPainterPath] = {}
+        for highlight in self.highlights.items:
+            for page, bands in highlight.bands.items():
+                if page >= len(rects):
+                    continue
+                rect = QRectF(rects[page]).translated(-offset)
+                if not rect.intersects(visible):
+                    continue
+                points = self.document.pagePointSize(page)
+                sx, sy = rect.width() / points.width(), rect.height() / points.height()
+                path = inks.setdefault(highlight.color, QPainterPath())
+                path.setFillRule(Qt.FillRule.WindingFill)
+                for x0, top, x1, bottom in bands:
+                    path.addRect(QRectF(rect.left() + x0 * sx, rect.top() + top * sy,
+                                        (x1 - x0) * sx, (bottom - top) * sy))
+        painter.save()
+        # Multiplied, like ink: the paper takes the color and the print stays black.
+        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Multiply)
+        for color, path in inks.items():
+            painter.fillPath(path, QColor(COLORS.get(color, COLORS[DEFAULT_COLOR])))
+        painter.restore()
 
     # Link marks
 
@@ -553,6 +656,7 @@ class PdfViewer(QPdfView):
     def paintEvent(self, event) -> None:
         super().paintEvent(event)
         painter = QPainter(self.viewport())
+        self._paint_highlights(painter)
         self._paint_selection(painter)
         self._paint_marks(painter)
         painter.end()
@@ -569,19 +673,10 @@ class PdfViewer(QPdfView):
             rect = rects[page]
             points = self.document.pagePointSize(page)
             sx, sy = rect.width() / points.width(), rect.height() / points.height()
-            line: list[Word] = []
-            for word in selected + [None]:
-                if line and (word is None or word.line != line[0].line):
-                    # One band per line, so the gaps between words fill in too.
-                    x0, x1 = line[0].rect[0], line[-1].rect[2]
-                    top = min(w.rect[1] for w in line)
-                    bottom = max(w.rect[3] for w in line)
-                    band = QRectF(rect.left() + x0 * sx, rect.top() + top * sy,
-                                  (x1 - x0) * sx, (bottom - top) * sy)
-                    painter.fillRect(band.translated(-offset), tint)
-                    line = []
-                if word is not None:
-                    line.append(word)
+            for x0, top, x1, bottom in line_bands(selected):
+                band = QRectF(rect.left() + x0 * sx, rect.top() + top * sy,
+                              (x1 - x0) * sx, (bottom - top) * sy)
+                painter.fillRect(band.translated(-offset), tint)
 
     # Navigation
 
@@ -648,6 +743,30 @@ class PdfViewer(QPdfView):
             if factor is not None:
                 self.setZoomFactor(factor)
         self.moved.emit()
+
+
+def color_icon(color: str) -> QIcon:
+    """A swatch of a highlighter color."""
+    pixmap = QPixmap(28, 28)
+    pixmap.setDevicePixelRatio(2)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(QColor(0, 0, 0, 70))
+    painter.setBrush(QColor(COLORS.get(color, COLORS[DEFAULT_COLOR])))
+    painter.drawRoundedRect(QRectF(1, 1, 12, 12), 3, 3)
+    painter.end()
+    return QIcon(pixmap)
+
+
+def add_colors(menu: QMenu, choose, current: str | None = None) -> None:
+    """Fill a menu with the highlighter colors; choose is called with one."""
+    for color in COLORS:
+        act = menu.addAction(color_icon(color), color, lambda color=color: choose(color))
+        act.setIconVisibleInMenu(True)
+        if current is not None:
+            act.setCheckable(True)
+            act.setChecked(color == current)
 
 
 _ERRORS = {
