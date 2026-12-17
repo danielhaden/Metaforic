@@ -6,7 +6,7 @@ a second book alongside, such as a translation.
 
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QObject, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -24,6 +24,8 @@ from metaforic.pdf_viewer import PdfViewer
 from metaforic.project import Storage, storage_for
 from metaforic.typeset import is_markdown, typeset
 
+REMEMBER_DELAY_MS = 800  # how long after the last scroll the place is saved
+
 
 class ReaderPane(QWidget):
     activated = Signal()  # clicked or focused: the window's commands act on it
@@ -38,6 +40,15 @@ class ReaderPane(QWidget):
         self.notes.hide_requested.connect(lambda: self.set_notes_visible(False))
         self.viewer.menu_extensions.append(self._notes_menu)
         self.storage: Storage | None = None  # where the open book's files are
+
+        # The place is saved as it changes, not only when the book is closed,
+        # so it survives the app being stopped. The timer runs while there's a
+        # change to save.
+        self._remember_timer = QTimer(self)
+        self._remember_timer.setSingleShot(True)
+        self._remember_timer.setInterval(REMEMBER_DELAY_MS)
+        self._remember_timer.timeout.connect(self._remember)
+        self.viewer.moved.connect(self._remember_timer.start)
 
         self.title = QLabel()
         self.title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
@@ -127,13 +138,18 @@ class ReaderPane(QWidget):
         # The file's name: a translation's PDF often carries the original's title.
         self.title.setText(path.stem)
         self.title.setToolTip(str(path))
-        self.viewer.go_to(config.last_page(path))
+        self.viewer.show_view(config.last_view(path))
         return None
 
     def save(self) -> None:
-        if self.viewer.path is not None:
-            config.remember_page(self.viewer.path, self.viewer.current_page)
+        if self._remember_timer.isActive():
+            self._remember()
         self.notes.save()
+
+    def _remember(self) -> None:
+        self._remember_timer.stop()
+        if self.viewer.path is not None:
+            config.remember_view(self.viewer.path, self.viewer.view())
 
     def close_book(self) -> None:
         self.save()

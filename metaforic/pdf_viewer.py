@@ -1,6 +1,7 @@
 """The PDF reading pane."""
 
 from bisect import bisect_right
+from contextlib import contextmanager
 from pathlib import Path
 
 from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
@@ -38,6 +39,7 @@ class PdfViewer(QPdfView):
     glossary_requested = Signal(object)  # Term
     mark_clicked = Signal(object)  # the payload of a link mark
     conjugation_requested = Signal(str)  # a word, as it's written
+    moved = Signal()  # the reader scrolled or zoomed
     status = Signal(str)
 
     def __init__(self, parent=None):
@@ -48,6 +50,14 @@ class PdfViewer(QPdfView):
         self.setZoomMode(QPdfView.ZoomMode.FitToWidth)
         self.setPageSpacing(12)
         self.path: Path | None = None
+        # The point in the book at the top of the view, and how far across it
+        # is scrolled (0 to 1). Kept through changes of layout, when the
+        # scroll bars' pixel values come to mean somewhere else.
+        self._place = 0.0
+        self._across = 0.0
+        self.settling = False  # scrolling only to keep the place
+        self.verticalScrollBar().valueChanged.connect(self._on_moved)
+        self.horizontalScrollBar().valueChanged.connect(self._on_moved)
         self._rects_key = None
         self._rects: list[QRect] = []
         # Link badges: (position in the book, payload), drawn at the page edge.
@@ -97,7 +107,9 @@ class PdfViewer(QPdfView):
         pages = pages or path
         self.clear_selection()
         self._end_hover()
-        error = self.document.load(str(pages))
+        with self._settle():
+            self._place = self._across = 0.0
+            error = self.document.load(str(pages))
         if error != QPdfDocument.Error.None_:
             self.path = None
             self.text_layer.close()
@@ -206,6 +218,45 @@ class PdfViewer(QPdfView):
 
     def set_position(self, position: float) -> None:
         self.verticalScrollBar().setValue(round(self.y_for(position)))
+
+    @contextmanager
+    def _settle(self):
+        """Keep the place through a change of layout."""
+        if self.settling:
+            yield
+            return
+        self.settling = True
+        try:
+            yield
+            if self.page_count:
+                self.set_position(self._place)
+                across = self.horizontalScrollBar()
+                across.setValue(round(self._across * across.maximum()))
+        finally:
+            self.settling = False
+
+    def _on_moved(self) -> None:
+        if self.settling or not self.page_count:
+            return
+        self._place = self.position()
+        across = self.horizontalScrollBar()
+        self._across = across.value() / across.maximum() if across.maximum() else 0.0
+        self.moved.emit()
+
+    def view(self) -> dict:
+        """The place in the book and the zoom, for coming back to."""
+        return {"position": round(self._place, 5), "across": round(self._across, 4),
+                "mode": self.zoomMode().name, "zoom": self.zoomFactor()}
+
+    def show_view(self, view: dict) -> None:
+        """Go back to a view(); anything missing from it stays as it is."""
+        with self._settle():
+            mode = view.get("mode")
+            if mode in QPdfView.ZoomMode.__members__:
+                self.setZoomMode(QPdfView.ZoomMode[mode])
+                self.setZoomFactor(max(ZOOM_MIN, min(view.get("zoom", 1.0), ZOOM_MAX)))
+            self._place = min(max(view.get("position", 0.0), 0.0), float(self.page_count))
+            self._across = view.get("across", 0.0)
 
     # Text selection
 
@@ -574,13 +625,14 @@ class PdfViewer(QPdfView):
         self._set_custom_zoom(1.0)
 
     def fit_width(self) -> None:
-        self.setZoomMode(QPdfView.ZoomMode.FitToWidth)
+        self._set_zoom(QPdfView.ZoomMode.FitToWidth)
 
     def fit_page(self) -> None:
-        self.setZoomMode(QPdfView.ZoomMode.FitInView)
+        self._set_zoom(QPdfView.ZoomMode.FitInView)
 
     def resizeEvent(self, event) -> None:
-        super().resizeEvent(event)
+        with self._settle():
+            super().resizeEvent(event)
         if self.zoomMode() != QPdfView.ZoomMode.Custom:
             self._emit_zoom()
 
@@ -588,8 +640,14 @@ class PdfViewer(QPdfView):
         self.zoom_changed.emit(self.effective_zoom())
 
     def _set_custom_zoom(self, factor: float) -> None:
-        self.setZoomMode(QPdfView.ZoomMode.Custom)
-        self.setZoomFactor(max(ZOOM_MIN, min(factor, ZOOM_MAX)))
+        self._set_zoom(QPdfView.ZoomMode.Custom, max(ZOOM_MIN, min(factor, ZOOM_MAX)))
+
+    def _set_zoom(self, mode: QPdfView.ZoomMode, factor: float | None = None) -> None:
+        with self._settle():
+            self.setZoomMode(mode)
+            if factor is not None:
+                self.setZoomFactor(factor)
+        self.moved.emit()
 
 
 _ERRORS = {

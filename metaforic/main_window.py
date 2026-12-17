@@ -649,6 +649,8 @@ class MainWindow(QMainWindow):
 
     def _on_scrolled(self, pane: ReaderPane) -> None:
         """Keep the book beside level with this one, by their links."""
+        if pane.viewer.settling:
+            return  # its layout changed; nobody scrolled
         if self._following or not self.follow_action.isChecked() or not self.beside.isVisible():
             return
         other = self.other(pane)

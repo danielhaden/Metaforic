@@ -151,3 +151,30 @@ def test_links_need_a_project(app, tmp_path):
     window.open_book(config.DEFAULT_BOOK)
     texts = [a.text() for a in window.viewer.context_menu(QPointF(100, 100)).actions()]
     assert "Start Link Here" not in texts
+
+
+def test_two_books_come_back_where_each_was_left(app, two_books):
+    """Opening and laying out one of a linked pair doesn't pull the other along."""
+    window, _ = two_books
+    first, second = window.main.path, window.beside.path
+    window.links_for(window.main).add(Anchor(window.main.book_id, 10.0),
+                                      Anchor(window.beside.book_id, 12.0))
+    window.follow_action.setChecked(False)
+    window.main.viewer.set_position(40.3)
+    window.beside.viewer.set_position(7.6)
+    window.follow_action.blockSignals(True)
+    window.follow_action.setChecked(True)  # for the next launch
+    window.follow_action.blockSignals(False)
+    config.settings().setValue("reader/follow", True)
+    window.close()
+
+    reopened = MainWindow()
+    reopened.open_book(first)
+    reopened.open_beside(second)
+    reopened.resize(1500, 800)
+    reopened.show()
+    for _ in range(5):
+        app.processEvents()
+    assert reopened.follow_action.isChecked()
+    assert reopened.main.viewer.position() == pytest.approx(40.3, abs=0.005)
+    assert reopened.beside.viewer.position() == pytest.approx(7.6, abs=0.005)

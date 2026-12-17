@@ -1,5 +1,6 @@
 """Paths and persistent settings."""
 
+import json
 import os
 from pathlib import Path
 
@@ -103,12 +104,21 @@ def remember_book(path: Path) -> None:
     settings().setValue("reader/last_book", str(path))
 
 
-def last_page(path: Path) -> int:
-    return settings().value(f"pages/{_key(path)}", 0, type=int)
+def last_view(path: Path) -> dict:
+    """Where the book was left, as PdfViewer.view() gives it."""
+    s = settings()
+    try:
+        view = json.loads(s.value(f"views/{_key(path)}", "", type=str))
+    except ValueError:
+        view = None
+    if isinstance(view, dict):
+        return view
+    # Before views, only the page was kept.
+    return {"position": float(s.value(f"pages/{_key(path)}", 0, type=int))}
 
 
-def remember_page(path: Path, page: int) -> None:
-    settings().setValue(f"pages/{_key(path)}", page)
+def remember_view(path: Path, view: dict) -> None:
+    settings().setValue(f"views/{_key(path)}", json.dumps(view))
 
 
 def _key(path: Path) -> str:

@@ -5,7 +5,9 @@ PySide6.
 
 It reads PDFs and Markdown files: continuous scrolling, page navigation, zoom and
 fit modes, a contents sidebar for PDFs that carry an outline, and it reopens
-the last book at the page you left it.
+the last book where you left it. Every book keeps its own place, to the line,
+and its zoom, whether you switch to another book or close the app; the place is
+saved as you read, so it isn't lost if the app is stopped.
 
 A Markdown file (`.md` or `.markdown`) is typeset as book pages when it's
 opened, so notes, links, selection and word lookup work on it just as they do
