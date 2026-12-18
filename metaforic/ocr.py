@@ -41,14 +41,16 @@ class Word:
     text: str
     rect: tuple[float, float, float, float]  # x0, top, x1, bottom; page points
     line: int  # index of its line on the page, in reading order
+    ends: bool = False  # last before a line break that was meant, as in verse
 
     def to_json(self) -> list:
-        return [self.text, [round(v, 2) for v in self.rect], self.line]
+        data = [self.text, [round(v, 2) for v in self.rect], self.line]
+        return data + [True] if self.ends else data
 
     @classmethod
     def from_json(cls, data: list) -> "Word":
-        text, rect, line = data
-        return cls(text, tuple(rect), line)
+        text, rect, *rest = data
+        return cls(text, tuple(rect), *rest)
 
 
 def available() -> bool:

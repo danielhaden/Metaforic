@@ -11,7 +11,8 @@ saved as you read, so it isn't lost if the app is stopped.
 
 A Markdown file (`.md` or `.markdown`) is typeset as book pages when it's
 opened, so notes, links, selection and word lookup work on it just as they do
-on a PDF. Its words come from the file itself, with no text recognition. If
+on a PDF. Its words come from the file itself, with no text recognition. Lines
+ended with two spaces, as in verse, stay together, and copy as lines. If
 the file changes, it's laid out again the next time it's opened; notes and
 links stay at the same place on the page, so a large edit can leave them beside
 different text. The typeset pages can be rebuilt, and live with the book's

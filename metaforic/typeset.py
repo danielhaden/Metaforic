@@ -10,6 +10,7 @@ again when the Markdown has changed.
 import hashlib
 import os
 import re
+from itertools import pairwise
 from pathlib import Path
 
 from PySide6.QtCore import QMarginsF, QRectF, QSizeF, QUrl
@@ -29,7 +30,7 @@ from metaforic.ocr import Word
 from metaforic.text_layer import cached_source, save_words
 
 SUFFIXES = {".md", ".markdown"}
-LAYOUT_VERSION = 1  # raise when the look changes, so books are laid out again
+LAYOUT_VERSION = 2  # raise when the look changes, so books are laid out again
 
 PAGE = QSizeF(432, 648)  # points: 6 × 9 inches, a common book size
 MARGIN = 54
@@ -40,6 +41,15 @@ PARAGRAPH_GAP = 8
 LIST_INDENT = 18
 RESOLUTION = 1200
 SCALE = RESOLUTION / 72  # layout units in a point
+
+
+# A line ending in Markdown's hard break, and what can't follow one within a
+# paragraph: a blank line, or the start of some other kind of block.
+HARD_BREAK = re.compile(r"(?:[ ]{2,}|(?<!\\)(?:\\\\)*\\)$")
+QUOTED = re.compile(r"(?:[ ]{0,3}>[ ]?)*")
+FENCE = re.compile(r"\s*(`{3,}|~{3,})")
+NEW_BLOCK = re.compile(r"\s*(?:$|>|\||#{1,6}(?:\s|$)|[-+*]\s|\d{1,9}[.)]\s|`{3}|~{3}|[-=_*\s]+$)")
+LINE_SEPARATOR = "\u2028"
 
 
 def is_markdown(path: Path) -> bool:
@@ -98,7 +108,7 @@ def _layout(text: str, book: Path, writer: QPdfWriter) -> QTextDocument:
     document.setDefaultFont(font)
     document.setBaseUrl(QUrl.fromLocalFile(f"{book.parent}/"))  # for its pictures
     features = QTextDocument.MarkdownFeature
-    document.setMarkdown(text, features.MarkdownDialectGitHub | features.MarkdownNoHTML)
+    document.setMarkdown(_keep_lines(text), features.MarkdownDialectGitHub | features.MarkdownNoHTML)
     # Spacing is given in screen pixels, which the layout scales up itself; the
     # page size, below, is in the writer's own dots.
     point = QGuiApplication.primaryScreen().logicalDotsPerInchY() / 72
@@ -108,6 +118,9 @@ def _layout(text: str, book: Path, writer: QPdfWriter) -> QTextDocument:
     cursor = QTextCursor(document)
     block = document.begin()
     while block.isValid():
+        for at in reversed([m.end() for m in re.finditer(f"{LINE_SEPARATOR}(?= )", block.text())]):
+            cursor.setPosition(block.position() + at)
+            cursor.deleteChar()  # only there for the Markdown parser
         cursor.setPosition(block.position())
         fmt = block.blockFormat()
         gap = PARAGRAPH_GAP * point
@@ -136,6 +149,42 @@ def _layout(text: str, book: Path, writer: QPdfWriter) -> QTextDocument:
     return document
 
 
+def _keep_lines(text: str) -> str:
+    """The Markdown with its hard line breaks as line separators.
+
+    Qt makes each hard break a new paragraph, which spreads verse out; a
+    separator breaks the line and stays inside the paragraph.
+    """
+    kept: list[str] = []
+    fence = ""
+    joined = False  # whether the last kept line is waiting for this one
+    for line, after in pairwise([*text.splitlines(), ""]):
+        if joined:
+            line = line[QUOTED.match(line).end():].lstrip()
+        mark = FENCE.match(line)
+        if mark and (not fence or mark[1].startswith(fence)):
+            fence = "" if fence else mark[1]
+        hard = HARD_BREAK.search(line)
+        breaks = (
+            hard and not fence and not mark and line.strip()
+            and not re.match(r"(?: {4}|\t|\s*\||[\s>]*#{1,6}\s)", line)
+            and not NEW_BLOCK.match(after[QUOTED.match(after).end():])
+            and (joined or after[:QUOTED.match(after).end()].count(">")
+                 <= line[:QUOTED.match(line).end()].count(">"))
+        )
+        if breaks:
+            # The spaces are for emphasis, which must touch one to start or end
+            # beside punctuation. A leading one would show, so _layout drops it.
+            opens = re.match(r"[\s>]*[*_]+[^\w\s]", after)
+            line = line[:hard.start()] + " " + LINE_SEPARATOR + (" " if opens else "")
+        if joined:
+            kept[-1] += line
+        else:
+            kept.append(line)
+        joined = bool(breaks)
+    return "\n".join(kept)
+
+
 def _words(document: QTextDocument) -> dict[int, list[Word]]:
     """Every page's words, placed in page points; a page without any is empty."""
     height = document.pageSize().height()
@@ -154,11 +203,13 @@ def _words(document: QTextDocument) -> dict[int, list[Word]]:
             top = origin.y() + line.y()
             page = min(int((top + line.ascent() / 2) // height), len(pages) - 1)
             top -= page * height
+            broken = text[:line.textStart() + line.textLength()].endswith(LINE_SEPARATOR)
             for match in found:
                 x0, x1 = (origin.x() + _x(line, line.textStart() + at) for at in match.span())
                 rect = (x0, top, x1, top + line.ascent() + line.descent())
                 pages[page].append(
-                    Word(match.group(), tuple(v / SCALE for v in rect), lines[page]))
+                    Word(match.group(), tuple(v / SCALE for v in rect), lines[page],
+                         ends=broken and match is found[-1]))
             lines[page] += 1
         block = block.next()
     return pages

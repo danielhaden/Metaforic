@@ -131,3 +131,46 @@ def test_reads_beside_another_book(window, project):
     assert window.open_side_by_side(project.root / "Vortrag.md", other)
     assert window.main.project.root == window.beside.project.root
     assert window.main.book_id != window.beside.book_id
+
+
+VERSE = """## Maria  
+*(Sie tritt ein.)*  
+Der Sonne Licht durchflutet  
+Des Raumes Weiten,\\
+*Der Vögel Singen.*
+
+Prosa danach.
+
+> Zitat eins  
+> Zitat zwei
+
+```
+Code  
+bleibt
+```
+
+Punkte  
+- erster
+"""
+
+
+def test_verse_lines_stay_together(window, project):
+    book = project.root / "Verse.md"
+    book.write_text(VERSE, encoding="utf-8")
+    window.open_book(book)
+    words = window.viewer.text_layer.words(0)
+    assert join_words([(words, words)]).startswith(
+        "Maria\n\n(Sie tritt ein.)\nDer Sonne Licht durchflutet\nDes Raumes Weiten,"
+        "\nDer Vögel Singen.\n\nProsa danach.\n\nZitat eins\nZitat zwei\n\nCode")
+    assert words[-1].text == "erster"
+    tops = {w.text: w.rect[1] for w in words}
+    assert tops["Des"] - tops["Der"] < tops["Prosa"] - tops["Singen."]
+
+
+def test_meant_line_ends_survive_the_cache(project):
+    book = project.root / "Verse.md"
+    book.write_text(VERSE, encoding="utf-8")
+    storage = storage_for(book)
+    typeset(book, storage.pages, storage.text_cache)
+    body = json.loads(storage.text_cache.read_text(encoding="utf-8"))
+    assert ["durchflutet", True] in [[w[0], w[-1]] for w in body["pages"]["0"]]

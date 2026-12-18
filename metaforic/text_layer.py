@@ -169,10 +169,12 @@ def join_words(runs: list[tuple[list[Word], list[Word]]]) -> str:
     Lines are joined into running text rather than kept as the book broke
     them; a word hyphenated across a line break is rejoined ("gegen-" +
     "seitigen"); and a line that starts indented, or after a wide gap, starts
-    a new paragraph. Indents and gaps are judged against the whole page.
+    a new paragraph. Indents and gaps are judged against the whole page. Line
+    breaks known to be meant, as in verse, are kept.
     """
     paragraphs: list[str] = []
     current = ""
+    ended = False
     for page_words, selected in runs:
         page_lines = _lines(page_words)
         if not page_lines or not selected:
@@ -187,6 +189,8 @@ def join_words(runs: list[tuple[list[Word], list[Word]]]) -> str:
             new_paragraph = x0 - left > 0.5 * em or (above is not None and top - above > 0.9 * em)
             if not current:
                 current = text
+            elif ended:
+                current += "\n" + text
             elif new_paragraph:
                 paragraphs.append(current)
                 current = text
@@ -194,6 +198,7 @@ def join_words(runs: list[tuple[list[Word], list[Word]]]) -> str:
                 current = current[:-1] + text
             else:
                 current += " " + text
+            ended = line[-1].ends
     if current:
         paragraphs.append(current)
     return "\n\n".join(paragraphs)
