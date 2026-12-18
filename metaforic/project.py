@@ -119,12 +119,16 @@ class Project:
         """Each book's id and the name it's shown by."""
         return {b["id"]: Path(b["file"]).stem for b in self.books}
 
+    def known_id(self, book: Path) -> str | None:
+        """The book's id if it has been registered."""
+        file = book.relative_to(self.root).as_posix()
+        return next((b["id"] for b in self.books if b["file"] == file), None)
+
     def book_id(self, book: Path) -> str:
         """The book's id, registering it first if it was put in the folder by hand."""
+        if known := self.known_id(book):
+            return known
         file = book.relative_to(self.root).as_posix()
-        for entry in self.books:
-            if entry["file"] == file:
-                return entry["id"]
         taken = {b["id"] for b in self.books}
         book_id, n = _slug(book.stem), 1
         while book_id in taken:

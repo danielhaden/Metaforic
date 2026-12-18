@@ -87,7 +87,8 @@ def test_learn_tab_shows_the_open_books_glossary(app):
     window.open_book(config.DEFAULT_BOOK)
     window.add_to_glossary(Term("Leib", page=3))
     window.glossary.notes.setPlainText("body")  # not saved yet: Learn saves it
-    assert [window.mode_tabs.tabText(i) for i in range(2)] == ["Translate", "Learn"]
+    assert [window.mode_tabs.tabText(i) for i in range(3)] == [
+        "Translate", "Learn", "Search"]
 
     window.show_learn()
     assert window.views.currentWidget() is window.learn

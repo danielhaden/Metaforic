@@ -9,6 +9,8 @@ def isolated_storage(tmp_path, monkeypatch):
     QSettings.setDefaultFormat(QSettings.Format.IniFormat)
     QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, str(tmp_path))
     monkeypatch.setenv("METAFORIC_DATA_DIR", str(tmp_path / "data"))
+    # The real library would be shown, and indexed.
+    monkeypatch.setattr("metaforic.config.LIBRARY_DIR", tmp_path / "study")
 
 
 @pytest.fixture(scope="session")

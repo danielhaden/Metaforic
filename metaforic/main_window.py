@@ -35,7 +35,13 @@ from metaforic.library import BOOK_FILES, LibraryPanel
 from metaforic.links import Anchor, Link, Links
 from metaforic.pdf_viewer import add_colors, color_icon
 from metaforic.reader import ReaderPane
+from metaforic.search_index import Hit
+from metaforic.search_text import Query
+from metaforic.search_view import SearchView
 from metaforic.speech import Speaker
+
+INDEX_DELAY_MS = 1500  # after starting, before looking for new books to index
+TRANSLATE, LEARN, SEARCH = range(3)  # the tabs
 
 
 class MainWindow(QMainWindow):
@@ -82,8 +88,9 @@ class MainWindow(QMainWindow):
         self.splitter.setStretchFactor(1, 1)
         self.splitter.setStretchFactor(2, 1)
 
-        # Two views of the whole window, chosen by the tabs at the top:
-        # Translate (the books, notes, and panels) and Learn (flashcards).
+        # Three views of the whole window, chosen by the tabs at the top:
+        # Translate (the books, notes, and panels), Learn (flashcards), and
+        # Search (a word in every book).
         translate = QWidget()
         layout = QHBoxLayout(translate)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -94,6 +101,10 @@ class MainWindow(QMainWindow):
         self.views = QStackedWidget()
         self.views.addWidget(translate)
         self.views.addWidget(self.learn)
+        self.search = SearchView(self.library.root)
+        self.search.hit_chosen.connect(self.open_hit)
+        self.library.root_changed.connect(self.search.set_root)
+        self.views.addWidget(self.search)
         self.setCentralWidget(self.views)
 
         self._build_outline()
@@ -109,6 +120,10 @@ class MainWindow(QMainWindow):
         self._restore_geometry()
         self._dictionary_build: _BuildDictionary | None = None
         QTimer.singleShot(0, self._open_dictionary)
+        # Once the book is open and drawn, so starting up isn't slowed.
+        self._index_timer = QTimer(self, singleShot=True, interval=INDEX_DELAY_MS)
+        self._index_timer.timeout.connect(self.search.update_index)
+        self._index_timer.start()
 
     # The active reader's parts, which most commands act on.
 
@@ -205,6 +220,7 @@ class MainWindow(QMainWindow):
         self.follow_action.setChecked(config.settings().value("reader/follow", True, type=bool))
         self.follow_action.setToolTip(
             "Scroll the book beside along with this one, matched by their links")
+        self.search_action = action("Search Library", self.show_search, "Ctrl+Shift+F")
         self.library_action = action("Library", lambda: self._show_side(self.library),
                                      "Ctrl+Shift+L")
         self.glossary_action = action("Glossary", lambda: self._show_side(self.glossary),
@@ -258,6 +274,8 @@ class MainWindow(QMainWindow):
         go_menu = self.menuBar().addMenu("&Go")
         go_menu.addAction(self.prev_action)
         go_menu.addAction(self.next_action)
+        go_menu.addSeparator()
+        go_menu.addAction(self.search_action)
 
         notes_menu = self.menuBar().addMenu("&Notes")
         notes_menu.addAction(self.add_note_action)
@@ -343,7 +361,7 @@ class MainWindow(QMainWindow):
         self._show_side(panel)
 
     def _build_mode_bar(self) -> None:
-        """The Translate and Learn tabs, across the top of the window."""
+        """The Translate, Learn, and Search tabs, across the top of the window."""
         bar = QToolBar("Views", self)
         bar.setObjectName("views_toolbar")
         bar.setMovable(False)
@@ -353,6 +371,7 @@ class MainWindow(QMainWindow):
         self.mode_tabs = QTabBar()
         self.mode_tabs.addTab("Translate")
         self.mode_tabs.addTab("Learn")
+        self.mode_tabs.addTab("Search")
         self.mode_tabs.setDrawBase(False)
         self.mode_tabs.setExpanding(False)
         self.mode_tabs.currentChanged.connect(self._on_mode_changed)
@@ -364,17 +383,37 @@ class MainWindow(QMainWindow):
         bar.addWidget(right)
 
     def show_learn(self) -> None:
-        self.mode_tabs.setCurrentIndex(1)
+        self.mode_tabs.setCurrentIndex(LEARN)
 
     def show_translate(self) -> None:
-        self.mode_tabs.setCurrentIndex(0)
+        self.mode_tabs.setCurrentIndex(TRANSLATE)
+
+    def show_search(self) -> None:
+        self.mode_tabs.setCurrentIndex(SEARCH)
+        self.search.box.setFocus()
+        self.search.box.selectAll()
+
+    def open_hit(self, book: Path, query: Query, hit: Hit) -> None:
+        """Show a match found by Search, in the reader that has the book open
+        or else the active one."""
+        self.show_translate()
+        pane = next((p for p in (self.active, self.other(self.active))
+                     if p.path == book and (p is self.main or p.isVisible())), None)
+        if pane is not None:
+            self.set_active(pane)
+        elif not self.open_book(book):
+            return
+        self.viewer.show_match(query, hit.page, hit.place)
 
     def _on_mode_changed(self, index: int) -> None:
-        learning = index == 1
-        if learning:
-            self.glossary.save_notes()  # so the cards have the latest notes
+        translating = index == TRANSLATE
+        if not translating and self.views.currentIndex() == TRANSLATE:
             self._outline_was_visible = self.outline_dock.isVisible()
             self.outline_dock.hide()
+        elif translating and getattr(self, "_outline_was_visible", False):
+            self.outline_dock.show()
+        if index == LEARN:
+            self.glossary.save_notes()  # so the cards have the latest notes
             storage = self.active.storage
             if storage is None:
                 self.learn.load(None, None, "")
@@ -382,14 +421,11 @@ class MainWindow(QMainWindow):
                 title = (storage.project.title if storage.project is not None
                          else self.viewer.title())
                 self.learn.load(storage.glossary, storage.learning, title)
-        elif getattr(self, "_outline_was_visible", False):
-            self.outline_dock.show()
-        self.navigation_bar.setVisible(not learning)
+        elif index == SEARCH:
+            self.search.update_index()
+        self.navigation_bar.setVisible(translating)
         self.views.setCurrentIndex(index)
-        if learning:
-            self.learn.setFocus()
-        else:
-            self.viewer.setFocus()
+        (self.viewer, self.learn, self.search)[index].setFocus()
 
     def _build_toolbar(self) -> None:
         self._build_mode_bar()
@@ -847,6 +883,8 @@ class MainWindow(QMainWindow):
         self.show_translate()  # so the saved layout is Translate's, toolbar and all
         if self._dictionary_build is not None:
             self._dictionary_build.wait()
+        self._index_timer.stop()
+        self.search.close_index()
         for pane in (self.main, self.beside):
             pane.close_book()
         self.speaker.close()

@@ -8,6 +8,8 @@ from metaforic import config
 from metaforic.library import LibraryPanel, is_pdf, unused_name
 from metaforic.main_window import MainWindow
 
+STUDY = config.LIBRARY_DIR  # before the tests' own takes its place
+
 
 @pytest.fixture
 def shelf(tmp_path):
@@ -167,7 +169,8 @@ def test_folder_holding_the_open_book_keeps_its_name(app, shelf):
 
 
 def test_library_defaults_to_study_folder():
-    assert config.library_root() == Path.home() / "study"
+    assert STUDY == Path.home() / "study"
+    assert config.library_root() == config.LIBRARY_DIR
 
 
 def test_file_menu_chooses_the_library_folder(app, shelf, monkeypatch):

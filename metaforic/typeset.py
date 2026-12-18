@@ -10,6 +10,7 @@ again when the Markdown has changed.
 import hashlib
 import os
 import re
+import threading
 from itertools import pairwise
 from pathlib import Path
 
@@ -52,6 +53,10 @@ NEW_BLOCK = re.compile(r"\s*(?:$|>|\||#{1,6}(?:\s|$)|[-+*]\s|\d{1,9}[.)]\s|`{3}|
 LINE_SEPARATOR = "\u2028"
 
 
+# The reader and the search index can both want a book laid out.
+_laying_out = threading.Lock()
+
+
 def is_markdown(path: Path) -> bool:
     return path.suffix.lower() in SUFFIXES
 
@@ -62,6 +67,11 @@ def typeset(book: Path, pages: Path, text_cache: Path) -> None:
 
     Raises OSError or UnicodeDecodeError when the book can't be read.
     """
+    with _laying_out:
+        _typeset(book, pages, text_cache)
+
+
+def _typeset(book: Path, pages: Path, text_cache: Path) -> None:
     raw = book.read_bytes()
     source = f"{LAYOUT_VERSION}:{hashlib.sha256(raw).hexdigest()}"
     if pages.is_file() and cached_source(text_cache) == source:

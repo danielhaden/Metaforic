@@ -82,7 +82,7 @@ class TextLayer(QObject):
     def open(self, path: Path, cache_path: Path) -> None:
         self.close()
         self.path, self.cache_path = path, cache_path
-        self._pages = _load_cache(cache_path)
+        self._pages = load_words(cache_path)
 
     def close(self) -> None:
         if self._worker is not None:
@@ -137,7 +137,7 @@ def cached_source(path: Path) -> str:
     return body.get("source", "") if body.get("version") == CACHE_VERSION else ""
 
 
-def _load_cache(path: Path) -> dict[int, list[Word]]:
+def load_words(path: Path) -> dict[int, list[Word]]:
     body = _read_json(path)
     if body.get("version") != CACHE_VERSION:
         return {}

@@ -85,6 +85,11 @@ def pages_path(book: Path) -> Path:
     return data_dir() / "pages" / f"{book.name}.pdf"
 
 
+def search_index_path() -> Path:
+    """The text of every book in the library, for searching."""
+    return data_dir() / "search.sqlite"
+
+
 def settings() -> QSettings:
     # QSettings(org, app) would always use the native store; going through
     # defaultFormat() lets tests redirect settings to a scratch INI file.

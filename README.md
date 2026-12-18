@@ -191,6 +191,24 @@ starts with a marker line giving its page and how far down the page it sits:
 Urphänomene: the ordering comes before the measuring.
 ```
 
+The **Search** tab at the top (Go → Search Library, Ctrl+Shift+F) finds a word
+in every book in the library. Files are listed under their projects with how
+many matches each has; open one to see every match in its sentence, and click a
+match to go to it in the book, marked in orange with the page's others in
+yellow until you click or press Esc. Capitals don't matter. The menu beside the
+box matches the exact word, words starting with it, or words containing it, and
+several words are found when they stand in a row. **Markdown only** leaves out
+PDFs, for books kept as both. Notes and glossaries aren't searched.
+
+Books are indexed by themselves: when the app starts, when Search is opened,
+and when files are added to the library folder while it's running. Only new and
+changed books are read, in the background. A PDF is read from the text inside
+it; one with none, or whose umlauts an old scan lost, is read with text
+recognition, about a second a page, carrying on at the next start if it's
+interrupted. The line under the results says what isn't searchable yet. The
+index is `~/Library/Application Support/Metaforic/search.sqlite`; it only copies
+from the books, so it can be deleted and is made again.
+
 ## Setup
 
 Needs Python 3.12+ and macOS (for text recognition).
@@ -232,6 +250,8 @@ QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest
 - `metaforic/glossary.py`, `glossary_panel.py`: the glossary, its terms and notes
 - `metaforic/conjugation.py`, `conjugator_panel.py`: verb tables filled in by hand
 - `metaforic/learning.py`, `learn_view.py`: flashcards from the glossary, in boxes
+- `metaforic/search_text.py`, `search_index.py`, `search_view.py`: finding words, the
+  library's index, and the Search tab
 - `metaforic/project.py`: project folders, and where each book's files are kept
 - `metaforic/reader.py`: a reader, one book with its notes margin; the window has two
 - `metaforic/links.py`: links between books, and following one book with another
