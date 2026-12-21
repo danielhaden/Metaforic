@@ -274,6 +274,9 @@ QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest
 - `metaforic/learning.py`, `learn_view.py`: flashcards from the glossary, in boxes
 - `metaforic/search_text.py`, `search_index.py`, `search_view.py`: finding words, the
   library's index, and the Search tab
+- `metaforic/resources/`: the app icon, the R of Rudolf Steiner's signature
+  (`signature-r.png` is the cleaned-up R it's made from; `Metaforic.icns` is
+  for a Mac app bundle)
 - `metaforic/site_view.py`: the Site tab, running Pollen's server
 - `metaforic/project.py`: project folders, and where each book's files are kept
 - `metaforic/reader.py`: a reader, one book with its notes margin; the window has two

@@ -5,10 +5,23 @@ from pathlib import Path
 
 # The Site tab's web view needs this loaded before the application is made.
 from PySide6 import QtWebEngineWidgets  # noqa: F401
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
 from metaforic import config
 from metaforic.main_window import MainWindow
+
+
+RESOURCES = Path(__file__).parent / "resources"
+ICON_SIZES = (16, 32, 64, 128, 256, 512, 1024)
+
+
+def app_icon() -> QIcon:
+    """The R of Rudolf Steiner's signature, drawn bolder at the small sizes."""
+    icon = QIcon()
+    for size in ICON_SIZES:
+        icon.addFile(str(RESOURCES / f"icon_{size}.png"))
+    return icon
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -16,6 +29,7 @@ def main(argv: list[str] | None = None) -> int:
     app = QApplication(argv)
     app.setOrganizationName(config.ORGANIZATION)
     app.setApplicationName(config.APPLICATION)
+    app.setWindowIcon(app_icon())  # the window's, and the Dock's
 
     window = MainWindow()
     # A path on the command line wins over the remembered book.

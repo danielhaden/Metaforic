@@ -96,3 +96,11 @@ def test_learn_tab_shows_the_open_books_glossary(app):
     assert window.learn.counts.text().startswith("1 card ·")
     window.show_translate()
     assert window.views.currentIndex() == 0 and not window.navigation_bar.isHidden()
+
+
+def test_the_app_has_its_icon_at_every_size():
+    from metaforic.app import ICON_SIZES, app_icon
+
+    icon = app_icon()
+    assert not icon.isNull()
+    assert sorted(s.width() for s in icon.availableSizes()) == list(ICON_SIZES)
