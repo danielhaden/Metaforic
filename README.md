@@ -221,6 +221,15 @@ interrupted. The line under the results says what isn't searchable yet. The
 index is `~/Library/Application Support/Metaforic/search.sqlite`; it only copies
 from the books, so it can be deleted and is made again.
 
+The **Journal** tab (Go → Journal, Ctrl+Shift+J) is a page a day for what you
+read and how meditation went. It opens on today, and moves on to the new day
+after midnight unless you've chosen another day; the calendar (days with an
+entry are underlined) and the list of entries take you to earlier ones, but not
+ahead of today. Writing is kept as you go. Each day is a Markdown file named
+for it, `2026-12-21.md`, in `~/study/Journal` (File → Choose Journal Folder…
+to keep it elsewhere), and a day you write nothing on has no file. The folder
+is marked by a `.journal` file, so the library and Search leave it alone.
+
 The **Site** tab (Go → Site, Ctrl+Shift+W) shows a website made with
 [Pollen](https://docs.racket-lang.org/pollen/) while it's being written: at first
 `~/projects/steiner-parallel`, Steiner's works in German beside a translation;
@@ -289,6 +298,7 @@ QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest
 - `metaforic/resources/`: the app icon, the R of Rudolf Steiner's signature
   (`signature-r.png` is the cleaned-up R it's made from; `Metaforic.icns` is
   for a Mac app bundle)
+- `metaforic/journal.py`, `metaforic/journal_view.py`: the Journal tab
 - `metaforic/site_view.py`: the Site tab, running Pollen's server
 - `metaforic/project.py`: project folders, and where each book's files are kept
 - `metaforic/reader.py`: a reader, one book with its notes margin; the window has two

@@ -38,11 +38,12 @@ from metaforic.reader import ReaderPane
 from metaforic.search_index import Hit
 from metaforic.search_text import Query
 from metaforic.search_view import SearchView
+from metaforic.journal_view import JournalView
 from metaforic.site_view import SiteView
 from metaforic.speech import Speaker
 
 INDEX_DELAY_MS = 1500  # after starting, before looking for new books to index
-TRANSLATE, LEARN, SEARCH, SITE = range(4)  # the tabs
+TRANSLATE, LEARN, SEARCH, JOURNAL, SITE = range(5)  # the tabs
 
 
 class MainWindow(QMainWindow):
@@ -98,7 +99,8 @@ class MainWindow(QMainWindow):
 
         # Three views of the whole window, chosen by the tabs at the top:
         # Translate (the books, notes, and panels), Learn (flashcards), and
-        # Search (a word in every book), and Site (the Pollen website).
+        # Search (a word in every book), Journal (a page a day), and Site (the
+        # Pollen website).
         translate = QWidget()
         layout = QHBoxLayout(translate)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -113,6 +115,9 @@ class MainWindow(QMainWindow):
         self.search.hit_chosen.connect(self.open_hit)
         self.library.root_changed.connect(self.search.set_root)
         self.views.addWidget(self.search)
+        self.journal = JournalView()
+        self.journal.status.connect(lambda text: self.statusBar().showMessage(text, 6000))
+        self.views.addWidget(self.journal)
         self.site = SiteView()
         self.site.status.connect(lambda text: self.statusBar().showMessage(text, 6000))
         self.views.addWidget(self.site)
@@ -238,6 +243,9 @@ class MainWindow(QMainWindow):
         self.follow_action.setToolTip(
             "Scroll the books beside along with this one, matched by their links")
         self.search_action = action("Search Library", self.show_search, "Ctrl+Shift+F")
+        self.journal_action = action("Journal", self.show_journal, "Ctrl+Shift+J")
+        self.choose_journal_action = action("Choose Journal Folder…", lambda: (
+            self.show_journal(), self.journal.choose_folder()))
         self.site_action = action("Site", self.show_site, "Ctrl+Shift+W")
         self.choose_site_action = action("Choose Site Folder…", lambda: (
             self.show_site(), self.site.choose_folder()))
@@ -266,6 +274,7 @@ class MainWindow(QMainWindow):
         file_menu.addAction(self.close_beside_action)
         file_menu.addSeparator()
         file_menu.addAction(self.choose_library_action)
+        file_menu.addAction(self.choose_journal_action)
         file_menu.addAction(self.choose_site_action)
 
         # Each reader has its own Copy and Highlight, for the shortcuts to work
@@ -298,6 +307,7 @@ class MainWindow(QMainWindow):
         go_menu.addAction(self.next_action)
         go_menu.addSeparator()
         go_menu.addAction(self.search_action)
+        go_menu.addAction(self.journal_action)
         go_menu.addAction(self.site_action)
 
         notes_menu = self.menuBar().addMenu("&Notes")
@@ -378,7 +388,7 @@ class MainWindow(QMainWindow):
         self._show_side(panel)
 
     def _build_mode_bar(self) -> None:
-        """The Translate, Learn, Search, and Site tabs, across the top of the window."""
+        """The Translate, Learn, Search, Journal, and Site tabs, across the top of the window."""
         bar = QToolBar("Views", self)
         bar.setObjectName("views_toolbar")
         bar.setMovable(False)
@@ -389,6 +399,7 @@ class MainWindow(QMainWindow):
         self.mode_tabs.addTab("Translate")
         self.mode_tabs.addTab("Learn")
         self.mode_tabs.addTab("Search")
+        self.mode_tabs.addTab("Journal")
         self.mode_tabs.addTab("Site")
         self.mode_tabs.setDrawBase(False)
         self.mode_tabs.setExpanding(False)
@@ -411,6 +422,9 @@ class MainWindow(QMainWindow):
         self.search.box.setFocus()
         self.search.box.selectAll()
 
+    def show_journal(self) -> None:
+        self.mode_tabs.setCurrentIndex(JOURNAL)
+
     def show_site(self) -> None:
         self.mode_tabs.setCurrentIndex(SITE)
 
@@ -432,6 +446,8 @@ class MainWindow(QMainWindow):
             self.outline_dock.hide()
         elif translating and getattr(self, "_outline_was_visible", False):
             self.outline_dock.show()
+        if self.views.currentIndex() == JOURNAL:
+            self.journal.save()
         if index == LEARN:
             self.glossary.save_notes()  # so the cards have the latest notes
             storage = self.active.storage
@@ -443,11 +459,14 @@ class MainWindow(QMainWindow):
                 self.learn.load(storage.glossary, storage.learning, title)
         elif index == SEARCH:
             self.search.update_index()
+        elif index == JOURNAL:
+            self.journal.activate()
         elif index == SITE:
             self.site.activate()
         self.navigation_bar.setVisible(translating)
         self.views.setCurrentIndex(index)
-        (self.viewer, self.learn, self.search, self.site)[index].setFocus()
+        if index != JOURNAL:  # the journal puts you on the page itself
+            (self.viewer, self.learn, self.search, None, self.site)[index].setFocus()
 
     def _build_toolbar(self) -> None:
         self._build_mode_bar()
@@ -969,6 +988,7 @@ class MainWindow(QMainWindow):
         if self._dictionary_build is not None:
             self._dictionary_build.wait()
         self._index_timer.stop()
+        self.journal.save()
         self.search.close_index()
         self.site.close_site()
         for pane in self.readers:

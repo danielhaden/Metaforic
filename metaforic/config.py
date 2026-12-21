@@ -103,6 +103,16 @@ def remember_site_root(path: Path) -> None:
     settings().setValue("site/root", str(path))
 
 
+def journal_root() -> Path:
+    """The journal's folder: at first a Journal folder in the library."""
+    stored = settings().value("journal/root", "", type=str)
+    return Path(stored) if stored else library_root() / "Journal"
+
+
+def remember_journal_root(path: Path) -> None:
+    settings().setValue("journal/root", str(path))
+
+
 def settings() -> QSettings:
     # QSettings(org, app) would always use the native store; going through
     # defaultFormat() lets tests redirect settings to a scratch INI file.

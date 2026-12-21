@@ -24,6 +24,7 @@ from PySide6.QtCore import QThread, Signal
 from PySide6.QtPdf import QPdfDocument
 
 from metaforic import config, ocr, typeset
+from metaforic.journal import is_journal
 from metaforic.library import is_book
 from metaforic.project import is_own_file, is_project, project_for
 from metaforic.search_text import (
@@ -62,7 +63,8 @@ def books_in(root: Path) -> list[Path]:
     for folder, folders, files in os.walk(root):
         here = Path(folder)
         project = is_project(here)
-        folders[:] = [f for f in folders if f[0] != "." and not (project and f == "notes")]
+        folders[:] = [f for f in folders if f[0] != "." and not (project and f == "notes")
+                      and not is_journal(here / f)]
         found += [here / f for f in files
                   if f[0] != "." and is_book(here / f) and not is_own_file(here / f)]
     return sorted(found, key=natural)
@@ -72,7 +74,8 @@ def folders_in(root: Path) -> list[Path]:
     """The folders where books could appear."""
     found = []
     for folder, folders, _ in os.walk(root):
-        folders[:] = [f for f in folders if f[0] != "." and f != "notes"]
+        folders[:] = [f for f in folders if f[0] != "." and f != "notes"
+                      and not is_journal(os.path.join(folder, f))]
         found.append(Path(folder))
     return found
 

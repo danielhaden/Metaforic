@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 )
 
 from metaforic import config
+from metaforic.journal import is_journal
 from metaforic.project import NEW_PROJECT, Project, is_own_file, is_project, project_for
 from metaforic.typeset import is_markdown
 
@@ -67,8 +68,9 @@ class BookFilter(QSortFilterProxyModel):
         model: QFileSystemModel = self.sourceModel()
         index = model.index(row, 0, parent)
         if model.isDir(index):
-            # A project's notes folder is the app's business, not a shelf.
-            return not (model.fileName(index) == "notes"
+            # A project's notes folder is the app's business, not a shelf,
+            # and the journal has its own tab.
+            return not (is_journal(model.filePath(index)) or model.fileName(index) == "notes"
                         and self.is_project(model.filePath(parent)))
         path = model.filePath(index)
         if path not in self._checked:
