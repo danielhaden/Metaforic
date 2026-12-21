@@ -83,7 +83,7 @@ Locher-Ernst Übersetzung/
   metaforic.json         the project's books, each with a fixed id
   Projektive Geometrie.pdf
   glossary.md            one glossary for every book in the project
-  links.tsv              links between places in its books
+  links.tsv              links between passages and places in its books
   conjugations.md        verb tables, filled in by hand
   learning.json          how the glossary's flashcards are going
   notes/<book id>/Notes.txt   each book's margin notes
@@ -100,11 +100,15 @@ one opens as the main book, the lower beside it. Each book has its own notes mar
 The toolbar, menus, and glossary follow whichever book you last clicked, whose
 name is in bold above it; ✕ closes the book beside.
 
-Within a project, places in two books can be linked. Right-click a passage and
-choose **Start Link Here**, then right-click the matching passage in the other
-book and choose **Link to Here**. Each end shows a ⇄ badge at the page's edge:
-click it to bring the other end level with it, opening its book beside if need
-be, or right-click it to remove the link. While **View → Follow Links While
+Within a project, passages in two books can be linked: a German sentence and
+its translation, say. Select the passage and press L (or right-click it and
+choose **Start Link from Selection**); it stays outlined while you select the
+matching passage in the other book and press L again (or right-click, **Link to
+Selection**). Linked passages are underlined, with a ⇄ badge at the page's edge:
+click the badge, or right-click the passage and choose **Follow Link**, to bring
+the other end level with it, opening its book beside if need be and tinting the
+passage for a moment. Right-click either to remove the link. Places without a
+selection can be linked too: **Start Link Here**, then **Link to Here**. While **View → Follow Links While
 Scrolling** is on, scrolling either book keeps the other level with it,
 matching the places between links proportionally. A project's links are kept in
 its `links.tsv`.

@@ -14,6 +14,7 @@ from PySide6.QtGui import (
     QPainter,
     QPainterPath,
     QPalette,
+    QPen,
     QPixmap,
 )
 from PySide6.QtPdf import QPdfDocument
@@ -36,6 +37,7 @@ DRAG_START = 4  # pixels the pointer moves before a press becomes a selection
 HOVER_DELAY_MS = 450  # resting on a word this long looks it up
 GLOSSARY_PHRASE_WORDS = 8  # longer selections aren't offered as glossary terms
 FOUND, FOUND_CURRENT = QColor(255, 236, 130), QColor(255, 178, 66)  # search matches
+FLASH_MS = 1500  # how long a passage just followed to stays tinted
 MARK_SIZE = QSize(20, 16)  # a link's badge at the page's right edge
 
 # A point the pointer touched: (page, x, y in page points). Selections keep
@@ -52,6 +54,7 @@ class PdfViewer(QPdfView):
     selection_changed = Signal(bool)  # whether anything is selected
     glossary_requested = Signal(object)  # Term
     mark_clicked = Signal(object)  # the payload of a link mark
+    link_requested = Signal()  # L, with text selected
     conjugation_requested = Signal(str)  # a word, as it's written
     moved = Signal()  # the reader scrolled or zoomed
     highlights_changed = Signal()  # one was added, removed, or recolored here
@@ -77,6 +80,13 @@ class PdfViewer(QPdfView):
         self._rects: list[QRect] = []
         # Link badges: (position in the book, payload), drawn at the page edge.
         self.link_marks: list[tuple[float, object]] = []
+        # Linked passages: (bands by page, payload), underlined; the one a
+        # link is being made from; and the one just followed to, tinted.
+        self.link_passages: list[tuple[dict, object]] = []
+        self.pending_passage: dict | None = None
+        self._flashing: dict | None = None
+        self._flash_timer = QTimer(self, singleShot=True, interval=FLASH_MS)
+        self._flash_timer.timeout.connect(lambda: self.flash(None))
         # Callables (menu, viewport position) that add to the right-click menu.
         self.menu_extensions: list = []
 
@@ -125,6 +135,13 @@ class PdfViewer(QPdfView):
         self.highlight_action.setEnabled(False)
         self.highlight_action.triggered.connect(lambda: self.highlight_selection())
         self.addAction(self.highlight_action)
+
+        self.link_action = QAction("Link Selection", self)
+        self.link_action.setShortcut("L")
+        self.link_action.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self.link_action.setEnabled(False)
+        self.link_action.triggered.connect(self.link_requested)
+        self.addAction(self.link_action)
 
         self.pageNavigator().currentPageChanged.connect(self.page_changed)
         self.zoomFactorChanged.connect(self._emit_zoom)
@@ -348,6 +365,7 @@ class PdfViewer(QPdfView):
         has = bool(self.selection())
         self.copy_action.setEnabled(has)
         self.highlight_action.setEnabled(has)
+        self.link_action.setEnabled(has)
         self.selection_changed.emit(has)
         self.viewport().update()
 
@@ -552,6 +570,17 @@ class PdfViewer(QPdfView):
         menu.addAction(self.copy_action)
         return menu
 
+    def selected_passage(self) -> tuple[str, float, tuple] | None:
+        """The selection as a link's end: (text, where it starts, its bands)."""
+        runs = self.selection()
+        if not runs:
+            return None
+        bands = tuple((page, tuple(round(v, 2) for v in band))
+                      for page, _, words in runs for band in line_bands(words))
+        page, (_, top, _, _) = bands[0]
+        start = page + top / self.document.pagePointSize(page).height()
+        return " ".join(self.selected_text().split()), round(start, 4), bands
+
     # Highlights
 
     def set_highlights(self, highlights: Highlights) -> None:
@@ -731,9 +760,70 @@ class PdfViewer(QPdfView):
                 return payload
         return None
 
-    def set_link_marks(self, marks: list[tuple[float, object]]) -> None:
+    def set_link_marks(self, marks: list[tuple[float, object]],
+                       passages: list[tuple[dict, object]] | None = None) -> None:
         self.link_marks = marks
+        self.link_passages = passages or []
         self.viewport().update()
+
+    def passage_at(self, pos: QPointF):
+        """The payload of the linked passage under a viewport position, if any."""
+        spot = self.spot_at(pos)
+        if spot is None:
+            return None
+        page, x, y = spot
+        return next((payload for pages, payload in self.link_passages
+                     if any(b[0] <= x <= b[2] and b[1] <= y <= b[3]
+                            for b in pages.get(page, []))), None)
+
+    def set_pending_passage(self, pages: dict | None) -> None:
+        self.pending_passage = pages
+        self.viewport().update()
+
+    def flash(self, pages: dict | None) -> None:
+        """Tint a passage for a moment, to show where a link led."""
+        self._flashing = pages
+        if pages:
+            self._flash_timer.start()
+        self.viewport().update()
+
+    def _paint_passages(self, painter: QPainter) -> None:
+        if not (self.link_passages or self.pending_passage or self._flashing):
+            return
+        offset = QPointF(self.scroll_offset())
+        visible = QRectF(self.viewport().rect())
+        rects = self.page_rects()
+        ink = self.palette().color(QPalette.ColorRole.Highlight)
+        tint = QColor(ink)
+        tint.setAlpha(70)
+        dashed = QPen(ink, 1.5, Qt.PenStyle.DashLine)
+
+        def boxes(pages: dict):
+            for page, bands in pages.items():
+                if page >= len(rects):
+                    continue
+                rect = QRectF(rects[page]).translated(-offset)
+                if not rect.intersects(visible):
+                    continue
+                points = self.document.pagePointSize(page)
+                sx, sy = rect.width() / points.width(), rect.height() / points.height()
+                for x0, top, x1, bottom in bands:
+                    yield QRectF(rect.left() + x0 * sx, rect.top() + top * sy,
+                                 (x1 - x0) * sx, (bottom - top) * sy)
+
+        painter.save()
+        for pages, _ in self.link_passages:
+            for box in boxes(pages):  # underlined, so a highlight can show too
+                painter.fillRect(QRectF(box.left(), box.bottom(), box.width(), 1.5), ink)
+        if self._flashing:
+            for box in boxes(self._flashing):
+                painter.fillRect(box, tint)
+        if self.pending_passage:
+            painter.setPen(dashed)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            for box in boxes(self.pending_passage):
+                painter.drawRect(box.adjusted(-1, -1, 1, 1))
+        painter.restore()
 
     def _paint_marks(self, painter: QPainter) -> None:
         if not self.link_marks:
@@ -758,6 +848,7 @@ class PdfViewer(QPdfView):
         self._paint_highlights(painter)
         self._paint_matches(painter)
         self._paint_selection(painter)
+        self._paint_passages(painter)
         self._paint_marks(painter)
         painter.end()
 

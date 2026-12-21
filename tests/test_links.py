@@ -2,7 +2,7 @@ import pytest
 from PySide6.QtCore import QElapsedTimer, QPointF
 
 from metaforic import config
-from metaforic.links import Anchor, Links, follow, format_links, parse_links
+from metaforic.links import HEADER, Anchor, Links, follow, format_links, parse_links
 from metaforic.main_window import MainWindow
 from metaforic.project import Project
 
@@ -19,7 +19,7 @@ def test_links_round_trip_through_their_file(tmp_path):
     first = links.add(Anchor("de", 20.45), Anchor("en", 18.1), "Kapitel II")
     links.add(Anchor("de", 30.0), Anchor("en", 27.5))
     text = (tmp_path / "links.tsv").read_text(encoding="utf-8")
-    assert text.splitlines()[1] == "de\t20.4500\ten\t18.1000\tKapitel II"
+    assert text.splitlines()[1] == "de\t20.4500\ten\t18.1000\tKapitel II\t\t\t\t"
     again = Links(tmp_path / "links.tsv")
     assert [(l.a, l.b, l.label) for l in again.links] == [
         (Anchor("de", 20.45), Anchor("en", 18.1), "Kapitel II"),
@@ -80,7 +80,8 @@ def test_opening_beside_shows_two_readers_and_switches_the_active_one(app, two_b
     window.main.activated.emit()
     assert window.active is window.main
     assert window.edit_menu.actions() == [window.main.viewer.copy_action,
-                                          window.main.viewer.highlight_action]
+                                          window.main.viewer.highlight_action,
+                                          window.main.viewer.link_action]
     window.main.viewer.go_to(40)
     assert window.page_box.value() == 41
 
@@ -179,3 +180,20 @@ def test_two_books_come_back_where_each_was_left(app, two_books):
     assert reopened.follow_action.isChecked()
     assert reopened.main.viewer.position() == pytest.approx(40.3, abs=0.005)
     assert reopened.beside.viewer.position() == pytest.approx(7.6, abs=0.005)
+
+
+def test_passages_round_trip_and_old_files_still_load(tmp_path):
+    german = Anchor("de", 3.1, "Der Geist\tlebt.", ((3, (50.0, 60.0, 300.0, 72.0)),
+                                                    (4, (50.0, 20.0, 120.0, 32.0))))
+    links = Links(tmp_path / "links.tsv")
+    links.add(german, Anchor("en", 2.9, "The spirit lives.", ((2, (40.0, 500.0, 200.0, 512.0)),)))
+    again = Links(tmp_path / "links.tsv").links[0]
+    assert again.a.text == "Der Geist lebt." and again.a.bands == german.bands
+    assert again.a.pages() == {3: [(50.0, 60.0, 300.0, 72.0)], 4: [(50.0, 20.0, 120.0, 32.0)]}
+    assert again.b.is_passage and not Anchor("de", 1.0).is_passage
+
+    old = "Book\tPosition\tLinked book\tLinked position\tLabel\nde\t1.0000\ten\t2.0000\tKap\n"
+    (tmp_path / "old.tsv").write_text(old, encoding="utf-8")
+    (link,) = Links(tmp_path / "old.tsv").links
+    assert (link.a, link.b, link.label) == (Anchor("de", 1.0), Anchor("en", 2.0), "Kap")
+    assert parse_links(HEADER + "\nde\t1\ten\t2\t\t\t\t3:bad\t\n") == []

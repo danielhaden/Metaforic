@@ -161,6 +161,7 @@ class MainWindow(QMainWindow):
         viewer.glossary_requested.connect(lambda term: self._add_from(pane, term))
         viewer.conjugation_requested.connect(lambda word: self._conjugate_from(pane, word))
         viewer.mark_clicked.connect(lambda link: self.follow_link(pane, link))
+        viewer.link_requested.connect(lambda: self.link_selection(pane))
         viewer.menu_extensions.append(lambda menu, pos: self._link_menu(pane, menu, pos))
         viewer.verticalScrollBar().valueChanged.connect(lambda _: self._on_scrolled(pane))
 
@@ -252,6 +253,7 @@ class MainWindow(QMainWindow):
         self.edit_menu = self.menuBar().addMenu("&Edit")
         self.edit_menu.addAction(self.viewer.copy_action)
         self.edit_menu.addAction(self.viewer.highlight_action)
+        self.edit_menu.addAction(self.viewer.link_action)
 
         view_menu = self.menuBar().addMenu("&View")
         for act in (self.zoom_in_action, self.zoom_out_action, self.actual_size_action,
@@ -557,6 +559,7 @@ class MainWindow(QMainWindow):
         self.edit_menu.clear()
         self.edit_menu.addAction(viewer.copy_action)
         self.edit_menu.addAction(viewer.highlight_action)
+        self.edit_menu.addAction(viewer.link_action)
         self.add_note_action.setEnabled(pane.path is not None)
         self._sync_notes_action()
         self._update_zoom_label(viewer.effective_zoom())
@@ -640,9 +643,15 @@ class MainWindow(QMainWindow):
     def _refresh_marks(self) -> None:
         for pane in (self.main, self.beside):
             links = self.links_for(pane)
-            marks = [(end.position, link) for end, link in links.in_book(pane.book_id)] \
-                if links is not None and pane.isVisible() else []
-            pane.viewer.set_link_marks(marks)
+            ends = links.in_book(pane.book_id) if links is not None and pane.isVisible() else []
+            pane.viewer.set_link_marks([(end.position, link) for end, link in ends],
+                                       [(end.pages(), link) for end, link in ends
+                                        if end.is_passage])
+            start = self._link_start
+            pending = start is not None and pane.isVisible() and pane.project is not None \
+                and start[0] == pane.project.root and start[1].book == pane.book_id \
+                and start[1].is_passage
+            pane.viewer.set_pending_passage(start[1].pages() if pending else None)
 
     def _position_at(self, pane: ReaderPane, pos: QPointF) -> float:
         return pane.viewer.position_at(pane.viewer.verticalScrollBar().value() + pos.y())
@@ -652,23 +661,57 @@ class MainWindow(QMainWindow):
         links = self.links_for(pane)
         if links is None:
             return  # links are between a project's books
-        if (link := pane.viewer.mark_at(pos)) is not None:
+        if (link := pane.viewer.mark_at(pos) or pane.viewer.passage_at(pos)) is not None:
             menu.addAction("Follow Link", lambda: self.follow_link(pane, link))
             menu.addAction("Remove Link", lambda: self.remove_link(pane, link))
             return
         here = Anchor(pane.book_id, round(self._position_at(pane, pos), 4))
+        passage = self._selected_anchor(pane)
         start = self._link_start
-        if start is not None and start[0] == pane.project.root and start[1] != here:
-            menu.addAction("Link to Here", lambda: self.finish_link(pane, here))
+        if start is not None and start[0] == pane.project.root:
+            if passage is not None and passage != start[1]:
+                menu.addAction("Link to Selection", lambda: self.finish_link(pane, passage))
+            if start[1] != here:
+                menu.addAction("Link to Here", lambda: self.finish_link(pane, here))
             menu.addAction("Cancel Link", self.cancel_link)
         else:
+            if passage is not None:
+                menu.addAction("Start Link from Selection",
+                               lambda: self.start_link(pane, passage))
             menu.addAction("Start Link Here", lambda: self.start_link(pane, here))
+
+    def _selected_anchor(self, pane: ReaderPane) -> Anchor | None:
+        passage = pane.viewer.selected_passage()
+        if passage is None or pane.project is None:
+            return None
+        text, position, bands = passage
+        return Anchor(pane.book_id, position, text, bands)
+
+    def link_selection(self, pane: ReaderPane) -> None:
+        """L: start a link from the selected passage, or finish one there."""
+        if self.links_for(pane) is None:
+            self.statusBar().showMessage("Links are between the books of a project", 4000)
+            return
+        passage = self._selected_anchor(pane)
+        if passage is None:
+            return
+        start = self._link_start
+        if start is not None and start[0] == pane.project.root and start[1] != passage:
+            self.finish_link(pane, passage)
+        else:
+            self.start_link(pane, passage)
 
     def start_link(self, pane: ReaderPane, here: Anchor) -> None:
         self._link_start = (pane.project.root, here)
-        self.statusBar().showMessage(
-            f"Linking from p. {int(here.position) + 1} of {pane.viewer.title()}: "
-            "right-click the matching place and choose Link to Here")
+        if here.is_passage:
+            pane.viewer.clear_selection()
+            what = f"“{_shortened(here.text)}”"
+            how = "select the matching passage and press L, or right-click it"
+        else:
+            what = f"p. {int(here.position) + 1} of {pane.viewer.title()}"
+            how = "right-click the matching place and choose Link to Here"
+        self._refresh_marks()
+        self.statusBar().showMessage(f"Linking from {what}: {how}")
 
     def finish_link(self, pane: ReaderPane, here: Anchor) -> Link | None:
         if self._link_start is None:
@@ -676,12 +719,14 @@ class MainWindow(QMainWindow):
         _, start = self._link_start
         self._link_start = None
         link = self.links_for(pane).add(start, here)
+        pane.viewer.clear_selection()
         self._refresh_marks()
         self.statusBar().showMessage("Linked", 4000)
         return link
 
     def cancel_link(self) -> None:
         self._link_start = None
+        self._refresh_marks()
         self.statusBar().clearMessage()
 
     def remove_link(self, pane: ReaderPane, link: Link) -> None:
@@ -719,6 +764,8 @@ class MainWindow(QMainWindow):
 
         show()
         QTimer.singleShot(0, show)  # again once a newly shown reader has its size
+        if there.is_passage:
+            target.viewer.flash(there.pages())
 
     def _on_scrolled(self, pane: ReaderPane) -> None:
         """Keep the book beside level with this one, by their links."""
@@ -903,6 +950,11 @@ class MainWindow(QMainWindow):
         s.setValue("window/state", self.saveState())
         s.setValue("outline/visible", self.outline_dock.isVisible())
         super().closeEvent(event)
+
+
+def _shortened(text: str, words: int = 8) -> str:
+    parts = text.split()
+    return " ".join(parts[:words]) + ("…" if len(parts) > words else "")
 
 
 class _BuildDictionary(QThread):
