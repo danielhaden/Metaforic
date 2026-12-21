@@ -50,12 +50,17 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(config.APPLICATION)
         self.resize(1500, 900)
 
-        # Two readers: the main one, and one beside it for a second book
-        # such as a translation. The window's commands act on the active one.
+        # Up to three readers: the main one, and two to its right for more
+        # books, such as translations. The window's commands act on the
+        # active one.
         self.main = ReaderPane("main")
         self.beside = ReaderPane("beside", closable=True)
-        self.beside.hide()
-        self.beside.close_requested.connect(self.close_beside)
+        self.third = ReaderPane("third", closable=True)
+        self.besides = [self.beside, self.third]  # left to right
+        self.readers = [self.main, *self.besides]
+        for pane in self.besides:
+            pane.hide()
+            pane.close_requested.connect(lambda pane=pane: self.close_beside(pane))
         self.active = self.main
         self._links: dict[Path, Links] = {}  # by project folder
         self._link_start: tuple[Path, Anchor] | None = None  # (project, first end)
@@ -82,11 +87,13 @@ class MainWindow(QMainWindow):
         self.splitter.addWidget(self.side_pane)
         self.splitter.addWidget(self.main)
         self.splitter.addWidget(self.beside)
+        self.splitter.addWidget(self.third)
         # The sidebar can also be dragged shut; the books can't.
         self.splitter.setCollapsible(0, True)
         self.splitter.setStretchFactor(0, 0)
         self.splitter.setStretchFactor(1, 1)
         self.splitter.setStretchFactor(2, 1)
+        self.splitter.setStretchFactor(3, 1)
 
         # Three views of the whole window, chosen by the tabs at the top:
         # Translate (the books, notes, and panels), Learn (flashcards), and
@@ -113,7 +120,7 @@ class MainWindow(QMainWindow):
         self._build_status_bar()
         self.speaker = Speaker(self)
         self.speaker.status.connect(lambda text: self.statusBar().showMessage(text, 6000))
-        for pane in (self.main, self.beside):
+        for pane in self.readers:
             self._connect(pane)
         self.main.set_active(True)
 
@@ -139,8 +146,13 @@ class MainWindow(QMainWindow):
     def storage(self):
         return self.active.storage
 
-    def other(self, pane: ReaderPane) -> ReaderPane:
-        return self.beside if pane is self.main else self.main
+    def open_readers(self) -> list[ReaderPane]:
+        """The readers showing, left to right."""
+        return [self.main] + [pane for pane in self.besides if not pane.isHidden()]
+
+    def others(self, pane: ReaderPane) -> list[ReaderPane]:
+        """The other readers showing."""
+        return [each for each in self.open_readers() if each is not pane]
 
     # Construction
 
@@ -220,7 +232,7 @@ class MainWindow(QMainWindow):
         self.follow_action.setCheckable(True)
         self.follow_action.setChecked(config.settings().value("reader/follow", True, type=bool))
         self.follow_action.setToolTip(
-            "Scroll the book beside along with this one, matched by their links")
+            "Scroll the books beside along with this one, matched by their links")
         self.search_action = action("Search Library", self.show_search, "Ctrl+Shift+F")
         self.library_action = action("Library", lambda: self._show_side(self.library),
                                      "Ctrl+Shift+L")
@@ -333,14 +345,8 @@ class MainWindow(QMainWindow):
 
     def _open_sidebar(self) -> None:
         self.side_pane.show()
-        sizes = self.splitter.sizes()
-        if sizes[0] < 120:  # dragged shut, or never sized: give it room again
-            width = 260
-            if self.beside.isVisible():
-                rest = sizes[1] + sizes[2] + sizes[0] - width
-                self.splitter.setSizes([width, rest - rest // 2, rest // 2])
-            else:
-                self.splitter.setSizes([width, sizes[1] + sizes[0] - width, sizes[2]])
+        if self.splitter.sizes()[0] < 120:  # dragged shut, or never sized: give it room again
+            self._share_width(260)
 
     def _on_splitter_moved(self, *_) -> None:
         if self.side_pane.isVisible() and self.splitter.sizes()[0] == 0:
@@ -399,8 +405,7 @@ class MainWindow(QMainWindow):
         """Show a match found by Search, in the reader that has the book open
         or else the active one."""
         self.show_translate()
-        pane = next((p for p in (self.active, self.other(self.active))
-                     if p.path == book and (p is self.main or p.isVisible())), None)
+        pane = next((p for p in [self.active, *self.others(self.active)] if p.path == book), None)
         if pane is not None:
             self.set_active(pane)
         elif not self.open_book(book):
@@ -504,17 +509,19 @@ class MainWindow(QMainWindow):
         if pane is self.main:
             config.remember_book(path)
         else:
-            config.remember_beside_book(path)
+            if pane.isHidden():
+                self._show_beside(pane)
+            config.remember_beside_book(path, pane.name)
         self.set_active(pane, refresh=True)
         self._refresh_marks()
         self._on_page_changed(pane, pane.viewer.current_page)
         return True
 
     def open_beside(self, path: Path) -> bool:
-        """Open a book beside the main one, for reading the two together."""
-        if not self.beside.isVisible():
-            self._show_beside()
-        return self.open_book(path, self.beside)
+        """Open a book to the right of those open, for reading them together;
+        with three open already, in place of the right-most."""
+        pane = next((p for p in self.besides if p.isHidden()), self.besides[-1])
+        return self.open_book(path, pane)
 
     def open_side_by_side(self, first: Path, second: Path) -> bool:
         """Open two books together: the first as the main one, the second beside."""
@@ -523,27 +530,44 @@ class MainWindow(QMainWindow):
         self.set_active(self.main)
         return True
 
-    def close_beside(self) -> None:
-        if not self.beside.isVisible():
+    def close_beside(self, pane: ReaderPane | None = None) -> None:
+        """Close a book beside the main one: the given one, else the active
+        one if it's beside, else the right-most."""
+        shown = self.others(self.main)
+        if pane is None:
+            pane = self.active if self.active in shown else (shown[-1] if shown else None)
+        if pane is None or pane.isHidden() or pane is self.main:
             return
-        self.beside.close_book()
-        self.beside.hide()
-        self.main.header.hide()
-        self.beside.header.hide()
-        self.close_beside_action.setEnabled(False)
-        config.remember_beside_book(None)
-        self.set_active(self.main)
+        pane.close_book()
+        pane.hide()
+        config.remember_beside_book(None, pane.name)
+        self._sync_readers()
+        self._share_width(self.splitter.sizes()[0])
+        self.set_active(self.main if self.active is pane else self.active, refresh=True)
+        self._refresh_marks()
 
-    def _show_beside(self) -> None:
+    def _show_beside(self, pane: ReaderPane) -> None:
+        pane.show()
+        self._sync_readers()
+        self._share_width(self.splitter.sizes()[0])  # the books share the room equally
+        QTimer.singleShot(0, pane.default_split)
+
+    def _sync_readers(self) -> None:
+        """Names over the books when there's more than one."""
+        several = len(self.open_readers()) > 1
+        for pane in self.readers:
+            pane.header.setVisible(several and not pane.isHidden())
+        self.close_beside_action.setEnabled(several)
+
+    def _share_width(self, side: int) -> None:
+        """The sidebar this wide, and the rest shared by the books showing."""
         sizes = self.splitter.sizes()
-        self.beside.show()
-        self.main.header.show()
-        self.beside.header.show()
-        self.close_beside_action.setEnabled(True)
-        # The two books share the space the main one had.
-        room = sizes[1] + sizes[2]
-        self.splitter.setSizes([sizes[0], room - room // 2, room // 2])
-        QTimer.singleShot(0, self.beside.default_split)
+        open_ = self.open_readers()
+        rest = max(sum(sizes) - side, 0)
+        each = rest // len(open_)
+        widths = [side] + [each if pane in open_ else 0 for pane in self.readers]
+        widths[1] += rest - each * len(open_)
+        self.splitter.setSizes(widths)
 
     def set_active(self, pane: ReaderPane, refresh: bool = False) -> None:
         """Make a reader the one the window's commands, toolbar, and panels
@@ -551,7 +575,7 @@ class MainWindow(QMainWindow):
         if pane is self.active and not refresh:
             return
         self.active = pane
-        for each in (self.main, self.beside):
+        for each in self.readers:
             each.set_active(each is pane)
         viewer = pane.viewer
         self.outline_model.setDocument(viewer.document)
@@ -599,12 +623,12 @@ class MainWindow(QMainWindow):
         self.highlighter.setIcon(color_icon(config.highlight_color()))
 
     def _on_highlighted(self, pane: ReaderPane) -> None:
-        """Show the change in the other reader too, if it has the same book."""
+        """Show the change in the other readers too, where they have the same book."""
         self._sync_highlighter()
-        other = self.other(pane).viewer
-        if other.highlights.path == pane.viewer.highlights.path:
-            other.highlights.reload()
-            other.viewport().update()
+        for other in self.others(pane):
+            if other.viewer.highlights.path == pane.viewer.highlights.path:
+                other.viewer.highlights.reload()
+                other.viewer.viewport().update()
 
     def _sync_notes_action(self) -> None:
         self.notes_margin_action.blockSignals(True)
@@ -615,8 +639,9 @@ class MainWindow(QMainWindow):
         """Turn to a page, in another of the project's books if need be."""
         pane = self.active
         if book_id and pane.project is not None and book_id != pane.book_id:
-            other = self.other(pane)
-            if other.isVisible() and other.book_id == book_id and self._same_project(pane, other):
+            other = next((o for o in self.others(pane)
+                          if o.book_id == book_id and self._same_project(pane, o)), None)
+            if other is not None:
                 self.set_active(other)
             else:
                 path = pane.project.book_path(book_id)
@@ -641,7 +666,7 @@ class MainWindow(QMainWindow):
             and a.project.root == b.project.root
 
     def _refresh_marks(self) -> None:
-        for pane in (self.main, self.beside):
+        for pane in self.readers:
             links = self.links_for(pane)
             ends = links.in_book(pane.book_id) if links is not None and pane.isVisible() else []
             pane.viewer.set_link_marks([(end.position, link) for end, link in ends],
@@ -734,28 +759,32 @@ class MainWindow(QMainWindow):
         self._refresh_marks()
 
     def follow_link(self, pane: ReaderPane, link: Link) -> None:
-        """Show a link's other end, level with this end, beside this book
-        (opening its book there if need be)."""
+        """Show a link's other end, level with this end, in the reader that has
+        its book, or else opening it beside: to the right of this book, or in
+        the middle when this is the right-most."""
         here = link.end_in(pane.book_id)
         if here is None:
             return
         there = link.other_end(here)
         level = pane.viewer.y_for(here.position) - pane.viewer.verticalScrollBar().value()
-        other = self.other(pane)
+        showing = next((o for o in self.others(pane)
+                        if o.book_id == there.book and self._same_project(pane, o)), None)
         if there.book == pane.book_id:
             target = pane
-        elif other.isVisible() and other.book_id == there.book and self._same_project(pane, other):
-            target = other
+        elif showing is not None:
+            target = showing
         else:
             path = pane.project.book_path(there.book)
             if path is None or not path.is_file():
                 self.statusBar().showMessage("The linked book isn't in this project", 4000)
                 return
-            opened = self.open_beside(path) if pane is self.main else self.open_book(path, other)
-            if not opened:
+            if pane is self.main:
+                target = next((p for p in self.besides if p.isHidden()), self.besides[-1])
+            else:
+                target = self.besides[1] if pane is self.besides[0] else self.besides[0]
+            if not self.open_book(path, target):
                 return
             self.set_active(pane)
-            target = other
 
         def show() -> None:
             self._following = True
@@ -768,21 +797,21 @@ class MainWindow(QMainWindow):
             target.viewer.flash(there.pages())
 
     def _on_scrolled(self, pane: ReaderPane) -> None:
-        """Keep the book beside level with this one, by their links."""
+        """Keep the books beside level with this one, by their links."""
         if pane.viewer.settling:
             return  # its layout changed; nobody scrolled
-        if self._following or not self.follow_action.isChecked() or not self.beside.isVisible():
-            return
-        other = self.other(pane)
-        if not self._same_project(pane, other):
+        if self._following or not self.follow_action.isChecked():
             return
         middle = pane.viewer.viewport().height() / 2
-        target = self.links_for(pane).follow(pane.book_id, other.book_id, pane.middle_position())
-        if target is None:
-            return
-        self._following = True
-        other.show_position_at(target, middle)
-        self._following = False
+        for other in self.others(pane):
+            if not self._same_project(pane, other):
+                continue
+            target = self.links_for(pane).follow(pane.book_id, other.book_id,
+                                                 pane.middle_position())
+            if target is not None:
+                self._following = True
+                other.show_position_at(target, middle)
+                self._following = False
 
     def _on_follow_toggled(self, on: bool) -> None:
         config.settings().setValue("reader/follow", on)
@@ -823,13 +852,12 @@ class MainWindow(QMainWindow):
         # Its own key, so it starts hidden even where a saved layout showed it.
         self.outline_dock.setVisible(s.value("outline/visible", False, type=bool))
         self._splitter_restored = False
-        # A new key: the layout changed when the second reader came.
-        if splitter := s.value("window/splitter4"):
+        # A new key: the layout changed when the third reader came.
+        if splitter := s.value("window/splitter5"):
             self._splitter_restored = self.splitter.restoreState(splitter)
-            for pane, key in ((self.main, "window/reader_main"),
-                              (self.beside, "window/reader_beside")):
-                if inner := s.value(key):
-                    pane.splitter.restoreState(inner)
+        for pane in self.readers:
+            if inner := s.value(f"window/reader_{pane.name}"):
+                pane.splitter.restoreState(inner)
         shown = s.value("side/panel", "library", type=str)
         panels = {"library": self.library, "glossary": self.glossary,
                   "conjugator": self.conjugator}
@@ -848,19 +876,14 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(0, self._default_split)
 
     def _default_split(self) -> None:
-        side = 260 if self.side_pane.isVisible() else 0
-        rest = sum(self.splitter.sizes()) - side
-        if self.beside.isVisible():
-            self.splitter.setSizes([side, rest - rest // 2, rest // 2])
-        else:
-            self.splitter.setSizes([side, rest, 0])
-        for pane in (self.main, self.beside):
+        self._share_width(260 if self.side_pane.isVisible() else 0)
+        for pane in self.readers:
             pane.default_split()
 
     # Speech
 
     def _showing_card(self):
-        return next((pane.viewer.card for pane in (self.main, self.beside)
+        return next((pane.viewer.card for pane in self.readers
                      if pane.viewer.card.isVisible() and pane.viewer.card.forms), None)
 
     def _update_say_action(self) -> None:
@@ -915,7 +938,7 @@ class MainWindow(QMainWindow):
             self._dictionary_build.start()
 
     def _use_dictionary(self, ding: dictionary.Dictionary) -> None:
-        for pane in (self.main, self.beside):
+        for pane in self.readers:
             pane.viewer.dictionary = ding
 
     def _on_dictionary_built(self) -> None:
@@ -932,14 +955,14 @@ class MainWindow(QMainWindow):
             self._dictionary_build.wait()
         self._index_timer.stop()
         self.search.close_index()
-        for pane in (self.main, self.beside):
+        for pane in self.readers:
             pane.close_book()
         self.speaker.close()
         self.conjugator.save()
         s = config.settings()
-        s.setValue("window/splitter4", self.splitter.saveState())
-        s.setValue("window/reader_main", self.main.splitter.saveState())
-        s.setValue("window/reader_beside", self.beside.splitter.saveState())
+        s.setValue("window/splitter5", self.splitter.saveState())
+        for pane in self.readers:
+            s.setValue(f"window/reader_{pane.name}", pane.splitter.saveState())
         checked = self.side_group.checkedAction()
         shown = next((name for name, panel in (("library", self.library),
                                                ("glossary", self.glossary),

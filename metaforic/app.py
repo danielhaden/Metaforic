@@ -20,8 +20,10 @@ def main(argv: list[str] | None = None) -> int:
     book = Path(argv[1]).expanduser() if len(argv) > 1 else config.last_book()
     if book is not None:
         window.open_book(book)
-        if len(argv) <= 1 and (beside := config.beside_book()) is not None:
-            window.open_beside(beside)
+        if len(argv) <= 1:
+            for pane in window.besides:
+                if (beside := config.beside_book(pane.name)) is not None:
+                    window.open_book(beside, pane)
             window.set_active(window.main)
     window.show()
     return app.exec()

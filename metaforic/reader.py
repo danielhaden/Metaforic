@@ -35,7 +35,7 @@ class ReaderPane(QWidget):
 
     def __init__(self, name: str, closable: bool = False, parent=None):
         super().__init__(parent)
-        self.name = name  # "main" or "beside", for remembering its settings
+        self.name = name  # "main", "beside" or "third", for remembering its settings
         self.viewer = PdfViewer()
         self.notes = NotesMargin(self.viewer)
         self.notes.hide_requested.connect(lambda: self.set_notes_visible(False))

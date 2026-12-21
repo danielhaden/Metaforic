@@ -144,11 +144,12 @@ def _key(path: Path) -> str:
     return str(path).replace("/", "|")
 
 
-def beside_book() -> Path | None:
-    """The book open beside the main one when the app last closed, if any."""
-    stored = settings().value("reader/beside_book", "", type=str)
+def beside_book(reader: str = "beside") -> Path | None:
+    """The book open in a reader beside the main one ("beside", or "third"
+    to its right) when the app last closed, if any."""
+    stored = settings().value(f"reader/{reader}_book", "", type=str)
     return Path(stored) if stored and Path(stored).is_file() else None
 
 
-def remember_beside_book(path: Path | None) -> None:
-    settings().setValue("reader/beside_book", str(path) if path else "")
+def remember_beside_book(path: Path | None, reader: str = "beside") -> None:
+    settings().setValue(f"reader/{reader}_book", str(path) if path else "")

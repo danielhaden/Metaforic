@@ -98,7 +98,15 @@ translation, right-click the second in the library and choose **Open Beside**
 (⌘-click the second) and right-click one for **Open … Side by Side**: the upper
 one opens as the main book, the lower beside it. Each book has its own notes margin.
 The toolbar, menus, and glossary follow whichever book you last clicked, whose
-name is in bold above it; ✕ closes the book beside.
+name is in bold above it; ✕ closes a book beside.
+
+Up to three books can be read side by side. **Open Beside** puts a book to the
+right of those already open; with three open, it takes the place of the
+right-most. **File → Close Book Beside** closes the active one if it's beside,
+or else the right-most. With three, the notes margins can be hidden to give the
+pages more room (right-click a page, **Hide Notes Margin**). Following links,
+and scrolling with Follow Links on, keep every book beside level with the one
+you're reading.
 
 Within a project, passages in two books can be linked: a German sentence and
 its translation, say. Select the passage and press L (or right-click it and
