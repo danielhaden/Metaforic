@@ -231,6 +231,18 @@ tries again after the next change. Links off the site open in your browser, as
 does **Open in Browser** for the page showing. The server stops when the app
 closes. Needs Racket and Pollen (`raco pkg install pollen`).
 
+## Mac app
+
+```bash
+.venv/bin/python tools/make_app.py
+```
+
+makes `~/Applications/Metaforic.app` (give another folder to put it elsewhere),
+with the app's icon and name. It holds no copy of the code: it runs this
+checkout's `.venv`, so your changes show the next time you open it, and it only
+needs making again if the checkout moves. Its output goes to
+`~/Library/Logs/Metaforic.log`.
+
 ## Setup
 
 Needs Python 3.12+ and macOS (for text recognition).
