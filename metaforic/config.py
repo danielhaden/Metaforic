@@ -90,6 +90,19 @@ def search_index_path() -> Path:
     return data_dir() / "search.sqlite"
 
 
+# The Pollen website the Site tab shows, until another is chosen.
+SITE_DIR = Path.home() / "projects" / "steiner-parallel"
+
+
+def site_root() -> Path:
+    stored = settings().value("site/root", "", type=str)
+    return Path(stored) if stored else SITE_DIR
+
+
+def remember_site_root(path: Path) -> None:
+    settings().setValue("site/root", str(path))
+
+
 def settings() -> QSettings:
     # QSettings(org, app) would always use the native store; going through
     # defaultFormat() lets tests redirect settings to a scratch INI file.

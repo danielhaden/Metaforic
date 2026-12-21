@@ -221,6 +221,16 @@ interrupted. The line under the results says what isn't searchable yet. The
 index is `~/Library/Application Support/Metaforic/search.sqlite`; it only copies
 from the books, so it can be deleted and is made again.
 
+The **Site** tab (Go → Site, Ctrl+Shift+W) shows a website made with
+[Pollen](https://docs.racket-lang.org/pollen/) while it's being written: at first
+`~/projects/steiner-parallel`, Steiner's works in German beside a translation;
+**Choose Site Folder…** shows another. Opening the tab runs Pollen's own server
+on the folder, for this computer only, and the page reloads by itself whenever a
+source changes. If the site fails to build, the tab shows Pollen's message and
+tries again after the next change. Links off the site open in your browser, as
+does **Open in Browser** for the page showing. The server stops when the app
+closes. Needs Racket and Pollen (`raco pkg install pollen`).
+
 ## Setup
 
 Needs Python 3.12+ and macOS (for text recognition).
@@ -264,6 +274,7 @@ QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest
 - `metaforic/learning.py`, `learn_view.py`: flashcards from the glossary, in boxes
 - `metaforic/search_text.py`, `search_index.py`, `search_view.py`: finding words, the
   library's index, and the Search tab
+- `metaforic/site_view.py`: the Site tab, running Pollen's server
 - `metaforic/project.py`: project folders, and where each book's files are kept
 - `metaforic/reader.py`: a reader, one book with its notes margin; the window has two
 - `metaforic/links.py`: links between books, and following one book with another

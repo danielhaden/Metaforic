@@ -3,6 +3,8 @@
 import sys
 from pathlib import Path
 
+# The Site tab's web view needs this loaded before the application is made.
+from PySide6 import QtWebEngineWidgets  # noqa: F401
 from PySide6.QtWidgets import QApplication
 
 from metaforic import config

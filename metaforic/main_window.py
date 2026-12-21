@@ -38,10 +38,11 @@ from metaforic.reader import ReaderPane
 from metaforic.search_index import Hit
 from metaforic.search_text import Query
 from metaforic.search_view import SearchView
+from metaforic.site_view import SiteView
 from metaforic.speech import Speaker
 
 INDEX_DELAY_MS = 1500  # after starting, before looking for new books to index
-TRANSLATE, LEARN, SEARCH = range(3)  # the tabs
+TRANSLATE, LEARN, SEARCH, SITE = range(4)  # the tabs
 
 
 class MainWindow(QMainWindow):
@@ -97,7 +98,7 @@ class MainWindow(QMainWindow):
 
         # Three views of the whole window, chosen by the tabs at the top:
         # Translate (the books, notes, and panels), Learn (flashcards), and
-        # Search (a word in every book).
+        # Search (a word in every book), and Site (the Pollen website).
         translate = QWidget()
         layout = QHBoxLayout(translate)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -112,6 +113,9 @@ class MainWindow(QMainWindow):
         self.search.hit_chosen.connect(self.open_hit)
         self.library.root_changed.connect(self.search.set_root)
         self.views.addWidget(self.search)
+        self.site = SiteView()
+        self.site.status.connect(lambda text: self.statusBar().showMessage(text, 6000))
+        self.views.addWidget(self.site)
         self.setCentralWidget(self.views)
 
         self._build_outline()
@@ -234,6 +238,9 @@ class MainWindow(QMainWindow):
         self.follow_action.setToolTip(
             "Scroll the books beside along with this one, matched by their links")
         self.search_action = action("Search Library", self.show_search, "Ctrl+Shift+F")
+        self.site_action = action("Site", self.show_site, "Ctrl+Shift+W")
+        self.choose_site_action = action("Choose Site Folder…", lambda: (
+            self.show_site(), self.site.choose_folder()))
         self.library_action = action("Library", lambda: self._show_side(self.library),
                                      "Ctrl+Shift+L")
         self.glossary_action = action("Glossary", lambda: self._show_side(self.glossary),
@@ -259,6 +266,7 @@ class MainWindow(QMainWindow):
         file_menu.addAction(self.close_beside_action)
         file_menu.addSeparator()
         file_menu.addAction(self.choose_library_action)
+        file_menu.addAction(self.choose_site_action)
 
         # Each reader has its own Copy and Highlight, for the shortcuts to work
         # in it; the menu shows the active one's.
@@ -290,6 +298,7 @@ class MainWindow(QMainWindow):
         go_menu.addAction(self.next_action)
         go_menu.addSeparator()
         go_menu.addAction(self.search_action)
+        go_menu.addAction(self.site_action)
 
         notes_menu = self.menuBar().addMenu("&Notes")
         notes_menu.addAction(self.add_note_action)
@@ -369,7 +378,7 @@ class MainWindow(QMainWindow):
         self._show_side(panel)
 
     def _build_mode_bar(self) -> None:
-        """The Translate, Learn, and Search tabs, across the top of the window."""
+        """The Translate, Learn, Search, and Site tabs, across the top of the window."""
         bar = QToolBar("Views", self)
         bar.setObjectName("views_toolbar")
         bar.setMovable(False)
@@ -380,6 +389,7 @@ class MainWindow(QMainWindow):
         self.mode_tabs.addTab("Translate")
         self.mode_tabs.addTab("Learn")
         self.mode_tabs.addTab("Search")
+        self.mode_tabs.addTab("Site")
         self.mode_tabs.setDrawBase(False)
         self.mode_tabs.setExpanding(False)
         self.mode_tabs.currentChanged.connect(self._on_mode_changed)
@@ -400,6 +410,9 @@ class MainWindow(QMainWindow):
         self.mode_tabs.setCurrentIndex(SEARCH)
         self.search.box.setFocus()
         self.search.box.selectAll()
+
+    def show_site(self) -> None:
+        self.mode_tabs.setCurrentIndex(SITE)
 
     def open_hit(self, book: Path, query: Query, hit: Hit) -> None:
         """Show a match found by Search, in the reader that has the book open
@@ -430,9 +443,11 @@ class MainWindow(QMainWindow):
                 self.learn.load(storage.glossary, storage.learning, title)
         elif index == SEARCH:
             self.search.update_index()
+        elif index == SITE:
+            self.site.activate()
         self.navigation_bar.setVisible(translating)
         self.views.setCurrentIndex(index)
-        (self.viewer, self.learn, self.search)[index].setFocus()
+        (self.viewer, self.learn, self.search, self.site)[index].setFocus()
 
     def _build_toolbar(self) -> None:
         self._build_mode_bar()
@@ -955,6 +970,7 @@ class MainWindow(QMainWindow):
             self._dictionary_build.wait()
         self._index_timer.stop()
         self.search.close_index()
+        self.site.close_site()
         for pane in self.readers:
             pane.close_book()
         self.speaker.close()

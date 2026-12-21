@@ -1,5 +1,6 @@
 import pytest
 from PySide6.QtCore import QSettings
+from PySide6 import QtWebEngineWidgets  # noqa: F401  (before the application)
 from PySide6.QtWidgets import QApplication
 
 
@@ -11,6 +12,7 @@ def isolated_storage(tmp_path, monkeypatch):
     monkeypatch.setenv("METAFORIC_DATA_DIR", str(tmp_path / "data"))
     # The real library would be shown, and indexed.
     monkeypatch.setattr("metaforic.config.LIBRARY_DIR", tmp_path / "study")
+    monkeypatch.setattr("metaforic.config.SITE_DIR", tmp_path / "site")
 
 
 @pytest.fixture(scope="session")
