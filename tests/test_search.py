@@ -278,7 +278,7 @@ def test_choosing_a_match_opens_the_book_there(window, root):
     assert viewer.path.name == "Theosophie.md"
     page = last.data(0, Qt.ItemDataRole.UserRole).page
     assert page > 0 and page <= viewer.position() + 1 and viewer.position() > 0
-    (box,), = viewer._matches_on(page)
+    (box,), = viewer.matches_on(page)
     assert box.width() > 10
     QTest.keyClick(viewer, Qt.Key.Key_Escape)
     assert viewer._query is None
@@ -292,7 +292,7 @@ def test_a_pdfs_match_is_marked_where_its_ink_is(window):
     pdf = rows(window.search)["GA 9"][0]
     pdf.setExpanded(True)
     window.search._on_clicked(pdf.child(0))
-    (box,), = window.viewer._matches_on(1)
+    (box,), = window.viewer.matches_on(1)
     assert 60 < box.center().y() < 82 and 80 < box.center().x() < 130
 
 
@@ -300,10 +300,10 @@ def test_a_match_only_recognised_text_has_is_marked_once_read(window, root):
     pdf = root / "GA" / "GA 9" / "Theosophie (GA 9).pdf"
     window.open_hit(pdf, Query("Vorsatz"), search_index.Hit(1, 0, ("", "", "")))
     viewer = window.viewer
-    assert viewer._matches_on(1) == [] and viewer._match_unseen
+    assert viewer.matches_on(1) == [] and viewer._match_unseen
     viewer.text_layer._on_recognised(str(pdf), 1, [Word("Vor-", (300, 500, 330, 512), 0),
                                                    Word("satz", (40, 520, 60, 532), 1)])
-    assert len(viewer._matches_on(1)[0]) == 2  # a box on each line
+    assert len(viewer.matches_on(1)[0]) == 2  # a box on each line
     assert not viewer._match_unseen
 
 

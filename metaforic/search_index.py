@@ -33,7 +33,7 @@ from metaforic.search_text import (
     Query,
     from_embedded,
     from_words,
-    lost_umlauts,
+    needs_recognising,
     snippet,
 )
 from metaforic.text_layer import load_words
@@ -300,8 +300,7 @@ class Indexer(QThread):
                      for page in range(document.pageCount())]
         finally:
             document.close()
-        empty = sum(len(page.strip()) < 20 for page in pages)
-        if empty > len(pages) / 2 or lost_umlauts(" ".join(pages)):
+        if needs_recognising(pages):
             return None, "its text has to be recognised first"
         return pages, ""
 

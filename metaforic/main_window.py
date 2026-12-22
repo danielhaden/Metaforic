@@ -38,6 +38,7 @@ from metaforic.reader import ReaderPane
 from metaforic.search_index import Hit
 from metaforic.search_text import Query
 from metaforic.search_view import SearchView
+from metaforic.find_bar import FindBar
 from metaforic.journal_view import JournalView
 from metaforic.site_view import SiteView
 from metaforic.speech import Speaker
@@ -182,6 +183,7 @@ class MainWindow(QMainWindow):
         viewer.glossary_requested.connect(lambda term: self._add_from(pane, term))
         viewer.conjugation_requested.connect(lambda word: self._conjugate_from(pane, word))
         viewer.mark_clicked.connect(lambda link: self.follow_link(pane, link))
+        viewer.find_requested.connect(lambda word: self.find_in(pane, word))
         viewer.link_requested.connect(lambda: self.link_selection(pane))
         viewer.menu_extensions.append(lambda menu, pos: self._link_menu(pane, menu, pos))
         viewer.verticalScrollBar().valueChanged.connect(lambda _: self._on_scrolled(pane))
@@ -242,6 +244,8 @@ class MainWindow(QMainWindow):
         self.follow_action.setChecked(config.settings().value("reader/follow", True, type=bool))
         self.follow_action.setToolTip(
             "Scroll the books beside along with this one, matched by their links")
+        self.find_action = action("Search in Text…", lambda: self.find_in(self.active),
+                                  QKeySequence.StandardKey.Find)
         self.search_action = action("Search Library", self.show_search, "Ctrl+Shift+F")
         self.journal_action = action("Journal", self.show_journal, "Ctrl+Shift+J")
         self.choose_journal_action = action("Choose Journal Folder…", lambda: (
@@ -306,6 +310,7 @@ class MainWindow(QMainWindow):
         go_menu.addAction(self.prev_action)
         go_menu.addAction(self.next_action)
         go_menu.addSeparator()
+        go_menu.addAction(self.find_action)
         go_menu.addAction(self.search_action)
         go_menu.addAction(self.journal_action)
         go_menu.addAction(self.site_action)
@@ -422,6 +427,14 @@ class MainWindow(QMainWindow):
         self.search.box.setFocus()
         self.search.box.selectAll()
 
+    def find_in(self, pane: ReaderPane, word: str = "") -> None:
+        """Open the find bar on a reader's book."""
+        if pane.path is None:
+            return
+        self.set_active(pane)
+        self.find_toolbar.show()
+        self.find_bar.open_for(pane.viewer, word)
+
     def show_journal(self) -> None:
         self.mode_tabs.setCurrentIndex(JOURNAL)
 
@@ -464,6 +477,8 @@ class MainWindow(QMainWindow):
         elif index == SITE:
             self.site.activate()
         self.navigation_bar.setVisible(translating)
+        self.find_toolbar.setVisible(translating and self.find_bar.viewer is not None)
+        self.find_action.setEnabled(translating)
         self.views.setCurrentIndex(index)
         if index != JOURNAL:  # the journal puts you on the page itself
             (self.viewer, self.learn, self.search, None, self.site)[index].setFocus()
@@ -509,6 +524,18 @@ class MainWindow(QMainWindow):
         self.highlighter.setMenu(colors)
         bar.addWidget(self.highlighter)
         self._sync_highlighter()
+
+        # In a row of its own, so it fits a narrow window; shown while finding.
+        self.addToolBarBreak()
+        self.find_toolbar = QToolBar("Find", self)
+        self.find_toolbar.setObjectName("find_toolbar")
+        self.find_toolbar.setMovable(False)
+        self.find_toolbar.toggleViewAction().setVisible(False)
+        self.find_bar = FindBar()
+        self.find_toolbar.addWidget(self.find_bar)
+        self.find_bar.closed.connect(self.find_toolbar.hide)
+        self.addToolBar(self.find_toolbar)
+        self.find_toolbar.hide()
 
     def _build_status_bar(self) -> None:
         self.zoom_label = QLabel()
@@ -572,6 +599,8 @@ class MainWindow(QMainWindow):
             pane = self.active if self.active in shown else (shown[-1] if shown else None)
         if pane is None or pane.isHidden() or pane is self.main:
             return
+        if self.find_bar.viewer is pane.viewer:
+            self.find_bar.close_find()
         pane.close_book()
         pane.hide()
         config.remember_beside_book(None, pane.name)
@@ -984,6 +1013,7 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage("Dictionary ready", 4000)
 
     def closeEvent(self, event) -> None:
+        self.find_bar.close_find()
         self.show_translate()  # so the saved layout is Translate's, toolbar and all
         if self._dictionary_build is not None:
             self._dictionary_build.wait()

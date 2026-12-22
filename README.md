@@ -203,6 +203,16 @@ starts with a marker line giving its page and how far down the page it sits:
 Urphänomene: the ordering comes before the measuring.
 ```
 
+To find a word in the book you're reading, right-click a page and choose
+**Search in Text…** (or press Ctrl+F). A bar opens above the pages; matches are
+marked as you type, the current one in orange, with a count. Enter goes to the
+next, Shift+Enter to the one before, and Esc closes the bar. Right-clicking on a
+word starts with that word. With a passage selected, only the passage is
+searched, until **Selection only** is unticked. The menu beside the box also
+finds words starting with, or containing, what you type. A scan whose own text
+is missing or has lost its umlauts is read with text recognition as you search:
+the count grows as pages are read, and each page is only read once.
+
 The **Search** tab at the top (Go → Search Library, Ctrl+Shift+F) finds a word
 in every book in the library. Files are listed under their projects with how
 many matches each has; open one to see every match in its sentence, and click a
@@ -293,6 +303,7 @@ QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest
 - `metaforic/glossary.py`, `glossary_panel.py`: the glossary, its terms and notes
 - `metaforic/conjugation.py`, `conjugator_panel.py`: verb tables filled in by hand
 - `metaforic/learning.py`, `learn_view.py`: flashcards from the glossary, in boxes
+- `metaforic/find_bar.py`, `metaforic/finder.py`: finding a word in the open book
 - `metaforic/search_text.py`, `search_index.py`, `search_view.py`: finding words, the
   library's index, and the Search tab
 - `metaforic/resources/`: the app icon, the R of Rudolf Steiner's signature

@@ -110,6 +110,10 @@ class TextLayer(QObject):
         self._pending.add(page)
         self._worker.request(page)
 
+    def waiting(self, pages) -> int:
+        """How many of these pages are still to be read."""
+        return len(self._pending.intersection(pages))
+
     def _on_recognised(self, path: str, page: int, words: list) -> None:
         if Path(path) != self.path:
             return  # a page from the book open before this one

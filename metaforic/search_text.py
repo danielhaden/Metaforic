@@ -127,3 +127,9 @@ def lost_umlauts(text: str) -> bool:
     common = sum(w in {"der", "die", "und", "das", "nicht", "ist", "den", "von"} for w in words)
     umlauts = sum(text.count(c) for c in "äöüÄÖÜ")
     return common / len(words) > 0.05 and umlauts / len(text) < 0.003
+
+
+def needs_recognising(pages: list[str]) -> bool:
+    """Whether a PDF's own text is missing or too poor to search."""
+    empty = sum(len(page.strip()) < 20 for page in pages)
+    return empty > len(pages) / 2 or lost_umlauts(" ".join(pages))

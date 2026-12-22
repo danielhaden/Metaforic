@@ -23,11 +23,12 @@ from PySide6.QtWidgets import QMenu
 
 from metaforic import config
 from metaforic.dictionary import Dictionary, clean_word
+from metaforic.finder import Finder
 from metaforic.glossary import Term
 from metaforic.highlights import COLORS, DEFAULT_COLOR, Highlight, Highlights, line_bands
 from metaforic.lookup_card import LookupCard
 from metaforic.ocr import Word
-from metaforic.search_text import Query, from_embedded, from_words
+from metaforic.search_text import PageText, Query, from_embedded, from_words
 from metaforic.text_layer import TextLayer, join_words
 
 ZOOM_STEP = 1.2
@@ -55,6 +56,7 @@ class PdfViewer(QPdfView):
     glossary_requested = Signal(object)  # Term
     mark_clicked = Signal(object)  # the payload of a link mark
     link_requested = Signal()  # L, with text selected
+    find_requested = Signal(str)  # Search in Text, on this word or none
     conjugation_requested = Signal(str)  # a word, as it's written
     moved = Signal()  # the reader scrolled or zoomed
     highlights_changed = Signal()  # one was added, removed, or recolored here
@@ -98,12 +100,14 @@ class PdfViewer(QPdfView):
         self._press: QPointF | None = None
         self.viewport().setCursor(Qt.CursorShape.IBeamCursor)
 
-        # What Search was looking for, marked on every page; and the match it
-        # opened the book at: (page, which of the page's matches).
+        # What Search or the find bar was looking for, marked on every page;
+        # and the match gone to: (page, which of the page's matches).
         self._query: Query | None = None
         self._match: tuple[int, int] | None = None
         self._match_unseen = False  # it can only be placed once its page is read
         self._matches: dict[int, list[list[QRectF]]] = {}
+        self._embedded: dict[int, PageText] = {}
+        self.finder = Finder(self)
 
         # Looking up the word under a resting pointer.
         self.dictionary: Dictionary | None = None
@@ -155,6 +159,8 @@ class PdfViewer(QPdfView):
         pages = pages or path
         self.clear_selection()
         self.clear_matches()
+        self.finder.forget_book()
+        self._embedded = {}
         self._end_hover()
         with self._settle():
             self._place = self._across = 0.0
@@ -381,6 +387,7 @@ class PdfViewer(QPdfView):
             self._matches.pop(page, None)
             if self._match_unseen and self._match[0] == page:
                 self._go_to_match()
+            self.finder.page_read(page)
             self.viewport().update()
         if self._anchor is not None:
             self._selection_updated()
@@ -464,7 +471,7 @@ class PdfViewer(QPdfView):
             if self.card.isVisible():
                 self._end_hover()
                 return
-            if self._query is not None:
+            if self._query is not None or self.finder.active:
                 self.clear_matches()
                 return
         super().keyPressEvent(event)
@@ -516,7 +523,8 @@ class PdfViewer(QPdfView):
         )
         if not dragged and not event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
             self.clear_selection()  # a plain click lets go of the selection
-            self.clear_matches()
+            if not self.finder.active:  # the find bar's stay until it's closed
+                self.clear_matches()
         self._press = None
 
     def mouseDoubleClickEvent(self, event) -> None:
@@ -561,6 +569,11 @@ class PdfViewer(QPdfView):
             menu.addAction(f"Add “{term.german}” to Glossary",
                            lambda: self.glossary_requested.emit(term))
         self._highlight_menu(menu, pos, bool(runs))
+        if self.path is not None:
+            if menu.actions() and not menu.actions()[-1].isSeparator():
+                menu.addSeparator()
+            word = clean_word(self.lookup_word(*target)) if target is not None else ""
+            menu.addAction("Search in Text…", lambda: self.find_requested.emit(word))
         for extend in self.menu_extensions:
             if menu.actions() and not menu.actions()[-1].isSeparator():
                 menu.addSeparator()
@@ -580,6 +593,19 @@ class PdfViewer(QPdfView):
         page, (_, top, _, _) = bands[0]
         start = page + top / self.document.pagePointSize(page).height()
         return " ".join(self.selected_text().split()), round(start, 4), bands
+
+    def selected_bands(self) -> dict[int, tuple]:
+        """The selection's lines on each page, in page points."""
+        return {page: tuple(line_bands(words)) for page, _, words in self.selection()}
+
+    def selected_word(self) -> str:
+        """The selected word, whole if it's split at a line's end; "" unless
+        one word is selected."""
+        runs = self.selection()
+        if len(runs) != 1 or len(runs[0][2]) != 1:
+            return ""
+        page, words, (word,) = runs[0]
+        return clean_word(self.lookup_word(page, words.index(word)))
 
     # Highlights
 
@@ -664,12 +690,41 @@ class PdfViewer(QPdfView):
 
     def show_match(self, query: Query, page: int, place: int) -> None:
         """Go to the match Search listed, and mark it and the others."""
+        self.finder.end()
         self._query, self._match = query, (page, place)
         self._matches = {}
         self._go_to_match()
         self.viewport().update()
 
+    def mark_matches(self, query: Query | None) -> None:
+        """Mark a word everywhere, without going anywhere yet."""
+        self._query, self._match = query, None
+        self._match_unseen = False
+        self._matches = {}
+        self.viewport().update()
+
+    @property
+    def current_match(self) -> tuple[int, int] | None:
+        return self._match
+
+    def match_position(self, page: int, place: int) -> float:
+        """Where in the book a match is."""
+        top = self.matches_on(page)[place][0].top()
+        return page + top / self.document.pagePointSize(page).height()
+
+    def go_to_match(self, page: int, place: int) -> None:
+        """Make a match the current one, scrolling only if it's out of sight."""
+        self._match = (page, place)
+        box = self.matches_on(page)[place][0]
+        height = self.document.pagePointSize(page).height()
+        offset = self.verticalScrollBar().value()
+        top, bottom = (self.y_for(page + y / height) - offset for y in (box.top(), box.bottom()))
+        if top < 0 or bottom > self.viewport().height():
+            self._go_to_match()
+        self.viewport().update()
+
     def clear_matches(self) -> None:
+        self.finder.end()
         if self._query is not None:
             self._query = self._match = None
             self._match_unseen = False
@@ -678,7 +733,7 @@ class PdfViewer(QPdfView):
 
     def _go_to_match(self) -> None:
         page, place = self._match
-        boxes = self._matches_on(page)
+        boxes = self.matches_on(page)
         self._match_unseen = not boxes
         if not boxes:
             self.set_position(page)
@@ -689,23 +744,43 @@ class PdfViewer(QPdfView):
         self.verticalScrollBar().setValue(
             round(self.y_for(middle) - self.viewport().height() / 3))
 
-    def _matches_on(self, page: int) -> list[list[QRectF]]:
+    @property
+    def carries_text(self) -> bool:
+        """Whether the pages are the book's own PDF, whose text may be read;
+        a Markdown book's words are known from laying it out."""
+        return self.text_layer.path == self.path
+
+    def embedded_text(self, page: int) -> PageText:
+        if page not in self._embedded:
+            self._embedded[page] = from_embedded(self.document.getAllText(page).text())
+        return self._embedded[page]
+
+    def matches_on(self, page: int) -> list[list[QRectF]]:
         """Each match's boxes on a page, in page points: one for each line."""
         if page not in self._matches:
             words = self.text_layer.words(page) or []
-            found = [] if self.text_layer.path != self.path else self._embedded_matches(page)
+            # A passage was selected by its recognised words, so it's searched
+            # by them too.
+            scope = self.finder.scope
+            by_words = words and (scope is not None or self.finder.recognised_only)
+            found = self._embedded_matches(page) if self.carries_text and not by_words else []
             if not found and words:
                 text = from_words(words)
                 for start, end in self._query.spans(text.text):
                     rects = [QRectF(QPointF(*w.rect[:2]), QPointF(*w.rect[2:]))
                              for w in words[text.origin(start):text.origin(end - 1) + 1]]
                     found.append(_by_line(rects))
+            if scope is not None:
+                bands = [QRectF(QPointF(*b[:2]), QPointF(*b[2:])) for b in scope.get(page, ())]
+                found = [boxes for boxes in found
+                         if all(any(band.contains(box.center()) for band in bands)
+                                for box in boxes)]
             self._matches[page] = found
         return self._matches[page]
 
     def _embedded_matches(self, page: int) -> list[list[QRectF]]:
         """Matches in the text a PDF carries, as the index read it."""
-        text = from_embedded(self.document.getAllText(page).text())
+        text = self.embedded_text(page)
         found = []
         for start, end in self._query.spans(text.text):
             first, last = (text.origins[at] + offset - text.starts[at] for at, offset in
@@ -728,10 +803,10 @@ class PdfViewer(QPdfView):
                 continue
             points = self.document.pagePointSize(page)
             sx, sy = rect.width() / points.width(), rect.height() / points.height()
-            boxes = self._matches_on(page)
+            boxes = self.matches_on(page)
             for place, lines in enumerate(boxes):
                 current = (page, place) == self._match or (
-                    page == self._match[0] and place == len(boxes) - 1 < self._match[1])
+                    self._match is not None and page == self._match[0] and place == len(boxes) - 1 < self._match[1])
                 for box in lines:
                     painter.fillRect(
                         QRectF(rect.left() + box.left() * sx, rect.top() + box.top() * sy,
