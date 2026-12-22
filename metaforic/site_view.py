@@ -69,6 +69,7 @@ class SiteView(QWidget):
         self._output: list[str] = []
         self._broken = False  # it failed: start again once a source changes
         self._closed = False
+        self._loading = False  # on the way to a page, which a reload would call off
         self._sources: set[str] = set()
         self._page = config.settings().value("site/page", HOME_PAGE, type=str) or HOME_PAGE
 
@@ -188,7 +189,9 @@ class SiteView(QWidget):
         """Show a page of the site, such as "/works.html"."""
         self._page = page
         if self.ready:
-            self._web().setUrl(self.url(page))
+            web = self._web()
+            self._loading = True
+            web.setUrl(self.url(page))
 
     def open_in_browser(self) -> None:
         if self.ready:
@@ -269,7 +272,10 @@ class SiteView(QWidget):
             return
         self._watch()  # an editor that saves by replacing the file ends its watch
         if self.ready and self.web is not None:
-            self.web.reload()
+            if self._loading:
+                self._reload_timer.start()  # once it's there
+            else:
+                self.web.reload()
         elif self._broken and is_pollen_site(self.folder):
             self.start()  # try the fix
 
@@ -292,6 +298,8 @@ class SiteView(QWidget):
             self.web = QWebEngineView()
             self.web.setPage(_Page(self.web))
             self.web.urlChanged.connect(self._on_url_changed)
+            self.web.loadStarted.connect(lambda: setattr(self, "_loading", True))
+            self.web.loadFinished.connect(lambda _: setattr(self, "_loading", False))
             self.web.page().titleChanged.connect(lambda _: self._sync_buttons())
             self.pages.addWidget(self.web)
         return self.web
